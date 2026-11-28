@@ -1,0 +1,334 @@
+module View exposing (view)
+
+import Dict
+import Html as H exposing (Html)
+import Html.Attributes as A
+import Html.Events as E
+import Types exposing (Column, Format(..), Model, Msg(..), Setting(..), Toggle(..), canConvert, effectiveSource, formatLabel, formatName, names, visual)
+
+
+select : String -> String -> String -> List ( String, String ) -> (String -> Msg) -> Bool -> Html Msg
+select id caption value choices message disabled =
+    H.div [ A.class "field" ]
+        [ H.label [ A.for id ] [ H.text caption ]
+        , H.select [ A.id id, A.value value, E.onInput message, A.disabled disabled ]
+            (List.map (\( key, label ) -> H.option [ A.value key ] [ H.text label ]) choices)
+        ]
+
+
+check : String -> Bool -> Toggle -> Html Msg
+check caption checked toggle =
+    H.label [ A.class "check" ]
+        [ H.input [ A.type_ "checkbox", A.checked checked, E.onCheck (SetToggle toggle) ] []
+        , H.span [] [ H.text caption ]
+        ]
+
+
+alignChoices : List ( String, String )
+alignChoices =
+    [ ( "auto", "Auto" ), ( "left", "Left" ), ( "right", "Right" ), ( "center", "Center" ) ]
+
+
+overflowChoices : List ( String, String )
+overflowChoices =
+    [ ( "auto", "Smart clipping" )
+    , ( "suffix-ellipsis", "Keep start + ellipsis" )
+    , ( "prefix-ellipsis", "Keep end + ellipsis" )
+    , ( "truncate-right", "Keep start" )
+    , ( "truncate-left", "Keep end" )
+    ]
+
+
+view : Model -> Html Msg
+view model =
+    let
+        choices : List ( String, String )
+        choices =
+            List.map (\( _, key, label ) -> ( key, label )) names
+
+        sourceName : String
+        sourceName =
+            model.source |> Maybe.map formatName |> Maybe.withDefault "auto"
+
+        output : String
+        output =
+            model.result |> Maybe.map .display |> Maybe.withDefault ""
+
+        hasResult : Bool
+        hasResult =
+            model.result /= Nothing && not model.busy
+
+        detected : String
+        detected =
+            if not model.ready then
+                "Loading converter…"
+
+            else if model.inspecting then
+                "Checking input…"
+
+            else
+                model.detected |> Maybe.map (\f -> formatLabel f ++ " identified") |> Maybe.withDefault "Ready for your table"
+    in
+    H.div [ A.class "shell" ]
+        [ H.header [ A.class "site-header" ]
+            [ H.a [ A.href "./", A.class "brand", A.attribute "aria-label" "table home" ]
+                [ H.span [ A.class "brand-mark", A.attribute "aria-hidden" "true" ] (List.repeat 6 (H.i [] [])), H.span [] [ H.text "table" ] ]
+            , H.a [ A.class "github-link", A.href "https://github.com/pmarreck/table", A.target "_blank", A.rel "noopener noreferrer" ] [ H.text "View on GitHub ↗" ]
+            ]
+        , H.main_ []
+            [ H.section [ A.class "intro" ]
+                [ H.div []
+                    [ H.p [ A.class "eyebrow" ] [ H.text "A UNIVERSAL TABLE CONVERTER" ]
+                    , H.h1 [] [ H.text "Tables, translated." ]
+                    , H.p [ A.class "lede" ] [ H.text "Move between data, documents and terminal tables. A cleaner format is a paste away." ]
+                    ]
+                , H.div [ A.class "privacy" ] [ H.span [ A.class "status-dot" ] [], H.text "Your data stays on this device" ]
+                ]
+            , H.form [ E.onSubmit Convert, A.class "converter" ]
+                [ H.div [ A.class "conversion-bar" ]
+                    [ select "source-format" "Input format" sourceName (( "auto", "Auto-detect" ) :: choices) SetSource False
+                    , H.span [ A.class "direction", A.attribute "aria-hidden" "true" ] [ H.text "→" ]
+                    , select "output-format" "Output format" (formatName model.destination) choices SetDestination False
+                    , H.button [ A.type_ "submit", A.class "primary convert", A.disabled (not (canConvert model)) ]
+                        [ H.text
+                            (if model.busy then
+                                "Converting…"
+
+                             else
+                                "Convert table"
+                            )
+                        , H.span [ A.attribute "aria-hidden" "true" ] [ H.text " ↗" ]
+                        ]
+                    ]
+                , H.div [ A.class "workspace" ]
+                    [ H.section [ A.class "editor-card" ]
+                        [ H.div [ A.class "card-heading" ] [ H.h2 [] [ H.text "Source" ], H.span [ A.class "fingerprint", A.attribute "aria-live" "polite" ] [ H.text detected ] ]
+                        , H.label [ A.for "source-input", A.class "sr-only" ] [ H.text "Source table" ]
+                        , H.textarea [ A.id "source-input", A.value model.input, E.onInput EditInput, A.spellcheck False, A.attribute "wrap" "off", A.attribute "autocapitalize" "off", A.placeholder "Paste a table here…" ] []
+                        , H.div [ A.class "editor-footer" ]
+                            [ H.div [ A.class "text-actions" ] [ H.button [ A.type_ "button", E.onClick Example ] [ H.text "Load example" ], H.button [ A.type_ "button", E.onClick Clear ] [ H.text "Clear" ] ]
+                            , H.span [] [ H.text (String.fromInt (String.length model.input) ++ " characters") ]
+                            ]
+                        ]
+                    , H.section [ A.class "editor-card result-card" ]
+                        [ H.div [ A.class "card-heading" ]
+                            [ H.h2 [] [ H.text "Result" ]
+                            , H.div [ A.class "result-actions" ]
+                                [ H.button [ A.type_ "button", A.class "download", A.disabled (not hasResult), E.onClick Download, A.title "Download the original output bytes", A.attribute "aria-label" "Download result" ] [ H.text "↓" ]
+                                , H.button [ A.type_ "button", A.class "copy", A.disabled (not hasResult), E.onClick Copy ]
+                                    [ H.text
+                                        (if model.copyStatus /= "" then
+                                            model.copyStatus
+
+                                         else if model.destination == Ir then
+                                            "Copy raw IR"
+
+                                         else
+                                            "Copy result"
+                                        )
+                                    ]
+                                ]
+                            ]
+                        , H.label [ A.for "result-output", A.class "sr-only" ] [ H.text "Converted table" ]
+                        , H.textarea [ A.id "result-output", A.value output, A.readonly True, A.spellcheck False, A.attribute "wrap" "off", A.placeholder "Your converted table appears here." ] []
+                        , H.div [ A.class "editor-footer", A.attribute "aria-live" "polite" ]
+                            [ H.span []
+                                [ H.text
+                                    (if hasResult then
+                                        String.fromInt model.rows ++ " rows · " ++ String.fromInt model.columns ++ " columns"
+
+                                     else
+                                        "Waiting for conversion"
+                                    )
+                                ]
+                            , H.span [] [ H.text (model.result |> Maybe.map (\r -> String.fromInt r.bytes ++ " bytes") |> Maybe.withDefault "") ]
+                            ]
+                        ]
+                    ]
+                , if model.error /= "" then
+                    H.div [ A.class "error", A.attribute "role" "alert" ] [ H.text model.error ]
+
+                  else
+                    H.text ""
+                , if model.destination == Ir then
+                    H.aside [ A.class "ir-notice" ]
+                        [ H.strong [] [ H.text "Printable view, original bytes." ]
+                        , H.p []
+                            [ H.text "IR uses non-printing FS, GS, RS and US separators. The preview shows "
+                            , H.a [ A.href "https://github.com/pmarreck/printable_binary" ] [ H.text "printable-binary" ]
+                            , H.text " glyphs; copy and download use the raw IR. Some apps hide or alter control characters. Download is safest for exact bytes."
+                            ]
+                        , H.div [ A.id "ir-legend", A.class "ir-legend" ] [ H.text model.legend ]
+                        ]
+
+                  else if model.destination == Ansi then
+                    H.p [ A.class "hint output-note" ] [ H.text "The preview makes ANSI escape codes visible. Copy and download retain the original styling codes." ]
+
+                  else
+                    H.text ""
+                , H.div [ A.class "format-options" ]
+                    [ select "header-mode"
+                        (if effectiveSource model == Just Ndjson then
+                            "Array input header"
+
+                         else
+                            "CSV / TSV header"
+                        )
+                        (if model.header then
+                            "header"
+
+                         else
+                            "data"
+                        )
+                        [ ( "header", "First row is a header" ), ( "data", "All rows are data" ) ]
+                        (\s -> SetToggle Header (s == "header"))
+                        (effectiveSource model /= Just Csv && effectiveSource model /= Just Tsv && effectiveSource model /= Just Ndjson)
+                    , if visual (effectiveSource model) then
+                        H.div [ A.class "lossy" ] [ check "Accept possible loss from visual input" model.lossy Lossy, H.p [ A.class "hint" ] [ H.text "Rendered tables may already be clipped, padded or sanitized." ] ]
+
+                      else
+                        H.text ""
+                    ]
+                , if effectiveSource model == Just Ndjson then
+                    H.p [ A.class "hint output-note" ] [ H.text "Object keys supply headers. For array input, choose whether the first row contains headers." ]
+
+                  else
+                    H.text ""
+                , if model.destination == Ndjson then
+                    H.div [ A.class "format-options" ]
+                        [ select "json-row-form"
+                            "JSON Lines row form"
+                            model.jsonMode
+                            [ ( "auto", "Objects with headers; arrays without" ), ( "keys", "Objects with keys (headers required)" ), ( "arrays", "Compact arrays" ) ]
+                            (SetSetting JsonMode)
+                            False
+                        , check "Emit null for empty cells" model.coerceEmptyToNull EmptyNull
+                        , H.p [ A.class "hint" ] [ H.text "Numbers become JSON numbers. Other cells stay strings. Compact arrays include a header row when headers are available." ]
+                        ]
+
+                  else
+                    H.text ""
+                , optionsView model
+                ]
+            ]
+        , H.footer [ A.class "site-footer" ]
+            [ H.span [] [ H.text ("Built with Elm + WebAssembly. Processed locally. " ++ model.buildRevision) ]
+            , H.div [] [ H.a [ A.href "https://github.com/pmarreck/table" ] [ H.text "Source code" ], H.a [ A.href "./LICENSES.txt" ] [ H.text "Licenses" ] ]
+            ]
+        ]
+
+
+optionsView : Model -> Html Msg
+optionsView model =
+    let
+        rendering : Bool
+        rendering =
+            visual (Just model.destination)
+
+        inputBorders : Bool
+        inputBorders =
+            visual (effectiveSource model) || (model.source == Nothing && model.detected == Nothing)
+    in
+    if not rendering && not inputBorders then
+        H.text ""
+
+    else
+        H.details [ A.class "options" ]
+            [ H.summary [] [ H.span [] [ H.text "Conversion options" ], H.span [ A.class "summary-hint" ] [ H.text "Layout, clipping and borders" ] ]
+            , if rendering then
+                H.div [ A.class "options-grid" ]
+                    [ H.div [ A.class "field" ] [ H.label [ A.for "table-width" ] [ H.text "Table width" ], H.input [ A.id "table-width", A.type_ "number", A.min "1", A.max "10000", A.value model.width, E.onInput (SetSetting Width) ] [], H.small [] [ H.text "Maximum width in display cells" ] ]
+                    , select "alignment" "Default alignment" model.alignment alignChoices (SetSetting Alignment) False
+                    , select "clipping" "Clipping" model.overflow overflowChoices (SetSetting Overflow) False
+                    , select "decimal" "Decimal separator" model.decimal [ ( ".", "Period (1.25)" ), ( ",", "Comma (1,25)" ), ( "٫", "Arabic (1٫25)" ) ] (SetSetting Decimal) False
+                    , select "color" "Header color" model.color [ ( "auto", "Auto" ), ( "always", "Always" ), ( "never", "Never" ) ] (SetSetting Color) False
+                    , H.div [ A.class "plain-option" ] [ check "Minimal layout (no borders)" model.plain Plain, H.small [] [ H.text "Auto color exports unstyled text in the browser." ] ]
+                    ]
+
+              else
+                H.text ""
+            , if inputBorders then
+                H.div [ A.class "border-options" ]
+                    [ select "input-borders" "Input borders" model.borders [ ( "auto", "Auto-detect" ), ( "ascii", "ASCII" ), ( "unicode", "Unicode" ), ( "rounded", "Rounded" ), ( "custom", "Custom glyphs" ) ] (SetSetting Borders) False
+                    , if model.borders == "custom" then
+                        H.div [ A.class "field wide" ] [ H.label [ A.for "custom-glyphs" ] [ H.text "Custom input glyphs" ], H.input [ A.id "custom-glyphs", A.value model.glyphs, E.onInput (SetSetting Glyphs) ] [], H.small [] [ H.text "11 comma-separated glyphs: top, middle and bottom junctions, then horizontal and vertical." ] ]
+
+                      else
+                        H.text ""
+                    ]
+
+              else
+                H.text ""
+            , if rendering && model.columns > 0 then
+                columnsView model
+
+              else
+                H.text ""
+            , if rendering then
+                H.p [ A.class "hint render-note" ] [ H.text "Visual output can clip, pad or sanitize cell contents. Use CSV, TSV or IR to keep the data representation." ]
+
+              else
+                H.text ""
+            ]
+
+
+columnsView : Model -> Html Msg
+columnsView model =
+    let
+        row : Int -> Html Msg
+        row index =
+            let
+                column : Column
+                column =
+                    Dict.get index model.overrides |> Maybe.withDefault { width = "", alignment = "inherit", overflow = "inherit" }
+
+                prefix : String
+                prefix =
+                    "column-" ++ String.fromInt (index + 1)
+            in
+            H.div [ A.class "column-row" ]
+                [ H.strong [] [ H.text ("Column " ++ String.fromInt (index + 1)) ]
+                , H.div [ A.class "column-width" ]
+                    [ select (prefix ++ "-width-mode")
+                        "Width"
+                        (if column.width == "" then
+                            "auto"
+
+                         else
+                            "fixed"
+                        )
+                        [ ( "auto", "Auto width" ), ( "fixed", "Fixed width" ) ]
+                        (\s ->
+                            SetColumn index
+                                Width
+                                (if s == "fixed" then
+                                    "12"
+
+                                 else
+                                    ""
+                                )
+                        )
+                        False
+                    , if column.width /= "" then
+                        H.input [ A.type_ "number", A.min "1", A.max "10000", A.value column.width, A.attribute "aria-label" ("Column " ++ String.fromInt (index + 1) ++ " width"), E.onInput (SetColumn index Width) ] []
+
+                      else
+                        H.text ""
+                    ]
+                , select (prefix ++ "-align") "Alignment" column.alignment (( "inherit", "Use default" ) :: alignChoices) (SetColumn index Alignment) False
+                , select (prefix ++ "-clip") "Clipping" column.overflow (( "inherit", "Use default" ) :: overflowChoices) (SetColumn index Overflow) False
+                ]
+
+        start : Int
+        start =
+            model.page * 8
+    in
+    H.div [ A.class "column-options" ]
+        [ H.div [ A.class "column-title" ] [ H.h3 [] [ H.text "Per-column overrides" ], H.span [] [ H.text "Defaults apply unless overridden" ] ]
+        , H.div [] (List.map row (List.range start (min (model.columns - 1) (start + 7))))
+        , if model.columns > 8 then
+            H.div [ A.class "pagination" ] [ H.button [ A.type_ "button", A.disabled (model.page == 0), E.onClick (SetPage (model.page - 1)) ] [ H.text "Previous" ], H.span [] [ H.text (String.fromInt (start + 1) ++ "–" ++ String.fromInt (min model.columns (start + 8)) ++ " of " ++ String.fromInt model.columns) ], H.button [ A.type_ "button", A.disabled (start + 8 >= model.columns), E.onClick (SetPage (model.page + 1)) ] [ H.text "Next" ] ]
+
+          else
+            H.text ""
+        ]

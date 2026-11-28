@@ -1,5 +1,6 @@
 # PLAN
 
+- [ ] Add NDJSON/JSONL input and keyed/compact-array output across all CLIs and browser engines, with shared acceptance and exact parity checks (context: docs/ndjson.md).
 - [x] Qualify all four Linux ARM64 CLIs under emulation with the same 12 CLI tests, shared acceptance checks and 858 parity cases in ./test (context: docs/plan_context/platform-qualification.md; done 2026-11-25 18:43 EST; commit 8cdc321).
 - [ ] Qualify Windows for Zig, Roc and LuaJIT, including the missing Roc Windows host/CRT support (context: docs/plan_context/platform-qualification.md).
 - [ ] Make Roc the default implementation after compatibility and platform qualification, preserving explicit implementation selection.

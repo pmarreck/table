@@ -28,18 +28,19 @@ pub fn format(id: u32) ![]const u8 {
         4 => "ascii",
         5 => "ansi",
         6 => "ir",
+        7 => "ndjson",
         else => error.InvalidRequest,
     };
 }
 pub fn formatId(name: []const u8) u32 {
-    for (1..7) |i| if (std.mem.eql(u8, format(@intCast(i)) catch unreachable, name)) return @intCast(i);
+    for (1..8) |i| if (std.mem.eql(u8, format(@intCast(i)) catch unreachable, name)) return @intCast(i);
     return 0;
 }
 pub fn parse(a: std.mem.Allocator, bytes: []const u8) !Request {
     if (bytes.len < 48 or bytes.len > 16 * 1024 * 1024) return error.InvalidRequest;
     var words: [12]u32 = undefined;
     for (&words, 0..) |*word, i| word.* = std.mem.readInt(u32, bytes[i * 4 ..][0..4], .little);
-    if (words[0] != 0x31574254 or words[1] > 1 or words[2] > 6 or words[3] > 6 or words[4] & ~@as(u32, 15) != 0 or words[9] > 10000 or words[11] > 8 * 1024 * 1024) return error.InvalidRequest;
+    if (words[0] != 0x31574254 or words[1] > 1 or words[2] > 7 or words[3] > 7 or words[4] & ~@as(u32, 127) != 0 or words[9] > 10000 or words[11] > 8 * 1024 * 1024) return error.InvalidRequest;
     const count: usize = words[9];
     const glyph_len: usize = words[10];
     const input_len: usize = words[11];

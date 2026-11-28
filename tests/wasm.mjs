@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createEngine, formats } from "../web/engine.mjs";
+import { assertNdjson } from "./ndjson-wasm.mjs";
 const [rustFile, zigFile, cli] = process.argv.slice(2);
 assert(rustFile && zigFile && cli);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const engines = await Promise.all([rustFile, zigFile].map(path => createEngine(readFileSync(path))));
+assertNdjson(engines);
 function native(input, from, to, args = []) {
     return new Uint8Array(execFileSync(cli, ["--from", from, "--to", to, ...(["ascii", "ansi"].includes(from) ? ["--allow-lossy"] : []), ...(["ascii", "ansi"].includes(to) ? ["--terminal-width", "512", "--color", "never"] : []), ...args], { input, stdio: ["pipe", "pipe", "pipe"] }));
 }
@@ -41,6 +43,11 @@ for (const engine of engines) {
     for (let i = 0; i < 300; i++) {
         const output = engine.convert(data, { from: "csv", to: "ansi", width: 512 });
         assert(output.ok, output.error);
+        const json = engine.convert(data, { from: "csv", to: "ndjson", jsonMode: "arrays" });
+        assert(json.ok, json.error);
+        const restored = engine.convert(json.bytes, { from: "jsonl", to: "csv" });
+        assert(restored.ok, restored.error);
+        assert.deepEqual(restored.bytes, data);
     }
     assert(engine.memory.buffer.byteLength <= initial + 8 * 65536, "WASM memory grows between repeated small requests");
 }

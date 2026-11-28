@@ -1,5 +1,6 @@
 import Intermediate
 import Text
+import Ndjson
 import unicode.Scalar
 import unicode.GeneralCategory
 
@@ -21,6 +22,10 @@ Model :: { rows : List(List(Str)), header : Bool }.{
 	columns = |table| (table.rows.first() ?? []).len()
 	parse : Str, List(U8), Bool, List(Str) -> Try(Model, [Invalid(Str)])
 	parse = |format, bytes, header, glyphs| {
+		if format == "ndjson" {
+			value = Ndjson.parse(bytes, header)?
+			return Model.new(value.rows, value.header)
+		}
 		if format == "ir" {
 			return decode(bytes)
 		}
@@ -38,6 +43,12 @@ Model :: { rows : List(List(Str)), header : Bool }.{
 		}
 		text = Str.from_utf8(bytes).map_err(|_| Invalid("input is not UTF-8"))?
 		var $candidates = []
+		if text != "" {
+			match Ndjson.parse(bytes, False) {
+				Ok(value) if Model.new(value.rows, value.header).is_ok() => return Ok("ndjson")
+				_ => {}
+			}
+		}
 		if markdown(text).is_ok() {
 			$candidates = $candidates.append("markdown")
 		}
@@ -59,12 +70,13 @@ Model :: { rows : List(List(Str)), header : Bool }.{
 		match $candidates {
 			[format] => Ok(format)
 			[] => Err(Invalid("cannot detect input format; specify --from (empty or single-column input needs an explicit format)"))
-			_ => Err(Invalid("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, or ansi"))
+			_ => Err(Invalid("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, or ndjson"))
 		}
 	}
 	write : Model, Str -> Try(List(U8), [Invalid(Str)])
 	write = |table, format| {
 		match format {
+			"ndjson" => Ndjson.write(table.rows, table.header, "auto", False).map_ok(Str.to_utf8)
 			"ir" => Intermediate.encode(if table.header Header(table.rows.first() ?? []) else NoHeader, if table.header table.rows.drop_first(1) else table.rows).map_err(
 				|err| match err {
 					EmptyRow => Invalid("rows must contain at least one field")
@@ -75,6 +87,8 @@ Model :: { rows : List(List(Str)), header : Bool }.{
 			_ => write_delimited(table, format == "csv", False).map_ok(Str.to_utf8)
 		}
 	}
+	write_json : Model, Str, Bool -> Try(List(U8), [Invalid(Str)])
+	write_json = |table, mode, empty_null| Ndjson.write(table.rows, table.header, mode, empty_null).map_ok(Str.to_utf8)
 	render_input : Model -> Try(Str, [Invalid(Str)])
 	render_input = |table| write_delimited(table, False, True)
 }

@@ -41,7 +41,7 @@ app.ports.toEngine.subscribe(request => {
                 Promise.resolve(operation).then(() => send(emptyReply("copy", captured.token, { ok: true })), failed);
             } catch { failed(); }
         } else {
-            const extensions = { csv: "csv", tsv: "tsv", markdown: "md", ascii: "txt", ansi: "ansi", ir: "ir" };
+            const extensions = { csv: "csv", tsv: "tsv", markdown: "md", ascii: "txt", ansi: "ansi", ir: "ir", ndjson: "jsonl" };
             const url = URL.createObjectURL(new Blob([captured.bytes], { type: "application/octet-stream" }));
             const link = document.createElement("a");
             link.href = url; link.download = `table.${extensions[captured.format]}`;

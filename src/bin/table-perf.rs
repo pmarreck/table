@@ -18,7 +18,7 @@ macro_rules! growth_cases {
         }
     };
 }
-growth_cases! { CsvIr => "csv-ir", Markdown => "markdown", VisualInput => "visual-input", Detection => "autodetect-csv" }
+growth_cases! { CsvIr => "csv-ir", Markdown => "markdown", VisualInput => "visual-input", Detection => "autodetect-csv", Ndjson => "ndjson-roundtrip" }
 
 #[cfg(unix)]
 fn cpu_time() -> Option<u128> {
@@ -34,6 +34,12 @@ fn cpu_time() -> Option<u128> { None }
 
 fn fixture(case: Case, rows: usize) -> (String, String) {
     match case {
+        // Expected O(N) in record count, holding two columns and cell lengths
+        // fixed. The fixture includes a header and a numeric data column.
+        Case::Ndjson => {
+            let source = "[\"name\",\"count\"]\n".to_owned() + &"[\"alpha\",42]\n".repeat(rows);
+            (source.clone(), source)
+        }
         Case::CsvIr | Case::Detection => {
             let source = "alpha,42,\"x,y\"\n".repeat(rows);
             (source.clone(), source)
@@ -52,6 +58,11 @@ fn fixture(case: Case, rows: usize) -> (String, String) {
 
 fn roundtrip(case: Case, input: &str) -> (String, usize) {
     match case {
+        Case::Ndjson => {
+            let parsed = table::ndjson::parse(black_box(input), true).unwrap();
+            let output = table::ndjson::write(black_box(&parsed), table::ndjson::OutputMode::Arrays, false).unwrap();
+            (output, parsed.rows.len())
+        }
         Case::Detection => {
             assert_eq!(table::detect::detect(black_box(input.as_bytes()), None).unwrap(), "csv");
             let parsed = parse_delimited(black_box(input), true, false).unwrap();
@@ -150,7 +161,7 @@ mod tests {
     }
     #[test]
     fn fixtures_exercise_each_case() {
-        for case in [Case::CsvIr, Case::Markdown, Case::VisualInput, Case::Detection] {
+        for case in [Case::CsvIr, Case::Markdown, Case::VisualInput, Case::Detection, Case::Ndjson] {
             let (input, expected) = fixture(case, 3);
             let (actual, rows) = roundtrip(case, &input);
             assert!(correct(&expected, &actual, 3, rows));

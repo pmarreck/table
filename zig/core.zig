@@ -7,6 +7,14 @@ extern fn table_white(i32) c_int;
 extern fn table_safe(i32) c_int;
 extern fn table_width([*]const u8, usize) i64;
 pub fn eq(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
+test "format detection preserves allocation failures" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var failing = std.testing.FailingAllocator.init(arena.allocator(), .{ .fail_index = 0 });
+    var context: Context = .{ .a = failing.allocator() };
+    try std.testing.expectError(error.OutOfMemory, context.detect("{\"header\":\"value\"}\n", null));
+    try std.testing.expect(failing.has_induced_failure);
+}
 pub const Context = struct {
     a: A,
     message: []const u8 = "conversion failed",
@@ -34,6 +42,10 @@ pub const Context = struct {
     }
     pub fn parse(self: *Context, format: []const u8, input: []const u8, header: bool, glyphs: ?[]const u8) !Table {
         if (eq(format, "ir")) return self.decode(input);
+        if (eq(format, "ndjson") or eq(format, "jsonl")) {
+            if (!std.unicode.utf8ValidateSlice(input)) return self.bad("invalid NDJSON");
+            return self.valid(try @import("ndjson.zig").parse(self, input, header));
+        }
         if (!std.unicode.utf8ValidateSlice(input)) return self.bad("input is not UTF-8");
         if (eq(format, "csv") or eq(format, "tsv")) return self.delimited(input, eq(format, "csv"), header);
         if (eq(format, "markdown")) return self.markdown(input);
@@ -42,17 +54,23 @@ pub const Context = struct {
     pub fn detect(self: *Context, input: []const u8, glyphs: ?[]const u8) ![]const u8 {
         if (std.mem.startsWith(u8, input, "\x1cT1")) { _ = try self.decode(input); return "ir"; }
         if (!std.unicode.utf8ValidateSlice(input)) return self.bad("input is not UTF-8");
+        if (input.len > 0) {
+            if (self.parse("ndjson", input, false, null)) |_| return "ndjson" else |err| { if (err == error.OutOfMemory) return err; }
+        }
         var candidates: std.ArrayList([]const u8) = .empty;
-        if (self.markdown(input)) |_| { try candidates.append(self.a, "markdown"); } else |_| {}
+        if (self.markdown(input)) |_| { try candidates.append(self.a, "markdown"); } else |err| { if (err == error.OutOfMemory) return err; }
         if (input.len > 0) {
             if (self.visual(input, false, glyphs)) |_| { try candidates.append(self.a, "ascii"); }
-            else |_| { if (self.visual(input, true, glyphs)) |_| { try candidates.append(self.a, "ansi"); } else |_| {} }
+            else |err| {
+                if (err == error.OutOfMemory) return err;
+                if (self.visual(input, true, glyphs)) |_| { try candidates.append(self.a, "ansi"); } else |ansi_err| { if (ansi_err == error.OutOfMemory) return ansi_err; }
+            }
         }
         for ([_][]const u8{ "csv", "tsv" }) |f| {
-            if (self.delimited(input, eq(f, "csv"), false)) |t| { if (t.rows.len > 0 and t.rows[0].len > 1) try candidates.append(self.a, f); } else |_| {}
+            if (self.delimited(input, eq(f, "csv"), false)) |t| { if (t.rows.len > 0 and t.rows[0].len > 1) try candidates.append(self.a, f); } else |err| { if (err == error.OutOfMemory) return err; }
         }
         if (candidates.items.len == 0) return self.bad("cannot detect input format; specify --from (empty or single-column input needs an explicit format)");
-        if (candidates.items.len > 1) return self.bad("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, or ansi");
+        if (candidates.items.len > 1) return self.bad("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, or ndjson");
         return candidates.items[0];
     }
     fn field(self: *Context, fields: *std.ArrayList([]const u8), bytes: *std.ArrayList(u8)) !void {
@@ -106,6 +124,7 @@ pub const Context = struct {
     }
     pub fn write(self: *Context, t: Table, format: []const u8) ![]const u8 {
         _ = try self.valid(t);
+        if (eq(format, "ndjson") or eq(format, "jsonl")) return @import("ndjson.zig").write(self, t, .auto, false);
         if (eq(format, "ir")) return @import("intermediate.zig").encode(self.a, .{ .header = if (t.header) t.rows[0] else null, .rows = if (t.header) t.rows[1..] else t.rows });
         if (eq(format, "markdown")) return self.writeMarkdown(t);
         return self.writeDelimited(t, eq(format, "csv"), false);

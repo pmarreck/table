@@ -40,9 +40,9 @@ main! = |native_args| {
 	}
 }
 
-help = "Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi] --to csv|tsv|markdown|ir|ascii|ansi [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator.\n"
+help = "Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl] --to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator.\nNDJSON output: --ndjson or --jsonl, [--keys|--arrays], [--coerce-empty-to-null].\nNDJSON arrays use --header (default) or --no-header on input; --arrays includes available headers.\n"
 
-formats = ["csv", "tsv", "markdown", "ir", "ascii", "ansi"]
+formats = ["csv", "tsv", "markdown", "ir", "ascii", "ansi", "ndjson"]
 
 auto_color! = || Console.width!() > 0 and Env.var_str!("NO_COLOR").is_err() and (Env.var_str!("TERM") ?? "") != "dumb"
 
@@ -56,6 +56,10 @@ run! = |args| {
 	var $glyphs = []
 	var $color = False
 	var $opts = []
+	var $json_keys = False
+	var $json_arrays = False
+	var $empty_null = False
+	var $json_warning = False
 	var $i = 0
 	while $i < args.len() {
 		raw = args.get($i) ?? ""
@@ -64,6 +68,14 @@ run! = |args| {
 		key = parts.first() ?? ""
 		inline = parts.len() > 1
 		match key {
+			"--jsonl" | "--ndjson" | "--json" if !inline => {
+				$to = "ndjson"
+				$to_set = True
+				$json_warning = $json_warning or key == "--json"
+			}
+			"--keys" if !inline => { $json_keys = True }
+			"--arrays" if !inline => { $json_arrays = True }
+			"--coerce-empty-to-null" if !inline => { $empty_null = True }
 			"--from" | "--to" | "--visual-glyphs" | "--widths" | "--align" | "--overflow" | "--terminal-width" | "--color" | "--decimal-separator" => {
 				value = if inline Str.join_with(parts.drop_first(1), "=") else {
 					v = args.get($i).map_err(|_| Invalid("${key} requires a value"))?
@@ -109,12 +121,17 @@ run! = |args| {
 			_ => return Err(Invalid("unknown option: ${raw}"))
 		}
 	}
+	if $json_warning { Stderr.line!("table: --json emits NDJSON/JSONL, not a single JSON document; use --jsonl or --ndjson")? }
+	if $to == "jsonl" { $to = "ndjson" }
+	if $from == "jsonl" { $from = "ndjson" }
 	if !$to_set {
 		return Err(Invalid("--to is required"))
 	}
 	if !formats.contains($to) {
-		return Err(Invalid("output formats: csv, tsv, markdown, ir, ascii, ansi"))
+		return Err(Invalid("output formats: csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl"))
 	}
+	if $json_keys and $json_arrays { return Err(Invalid("--keys and --arrays cannot be used together")) }
+	if $to != "ndjson" and ($json_keys or $json_arrays or $empty_null) { return Err(Invalid("--keys, --arrays and --coerce-empty-to-null require NDJSON output")) }
 	auto = $from == "auto"
 	var $input = []
 	if auto {
@@ -122,10 +139,10 @@ run! = |args| {
 		$from = Model.detect($input, $glyphs)?
 	}
 	if !formats.contains($from) {
-		return Err(Invalid("input formats: auto, csv, tsv, markdown, ir, ascii, ansi"))
+		return Err(Invalid("input formats: auto, csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl"))
 	}
-	if $header_explicit and $from != "csv" and $from != "tsv" {
-		return Err(Invalid("--header and --no-header apply only to CSV or TSV input"))
+	if $header_explicit and $from != "csv" and $from != "tsv" and $from != "ndjson" {
+		return Err(Invalid("--header and --no-header apply only to CSV, TSV or NDJSON array input"))
 	}
 	vis = $to == "ascii" or $to == "ansi"
 	vin = $from == "ascii" or $from == "ansi"
@@ -160,7 +177,7 @@ run! = |args| {
 	output = if vis {
 		Stderr.line!("table: visual output may clip, pad, or sanitize cell contents")?
 		render!(Model.render_input(table)?.to_utf8(), False, $to == "ascii", Model.has_header(table), $opts)?
-	} else Model.write(table, $to)?
+	} else if $to == "ndjson" Model.write_json(table, if $json_keys "keys" else if $json_arrays "arrays" else "auto", $empty_null)? else Model.write(table, $to)?
 	Stdout.write_bytes!(output)
 }
 

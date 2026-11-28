@@ -2,11 +2,12 @@
 let
   printableBinary = renderer.inputs.performance-profiling.inputs.printable-binary;
   elmDeps = import ./elm-deps.nix;
-  fetchElm = pkgs.elmPackages.fetchElmDeps {
-    elmPackages = elmDeps;
-    registryDat = pkgs.path + "/pkgs/development/compilers/elm/registry.dat";
-    elmVersion = pkgs.elmPackages.elm.version;
+  fetchElm = import ./nix/elm-home.nix {
+    inherit pkgs;
+    elm = pkgs.elmPackages.elm;
+    projects = [ { elmJson = ./elm.json; sources = elmDeps; } ];
   };
+  quality = import ./checks.nix { inherit pkgs; };
   source = pkgs.lib.fileset.toSource {
     root = ./.;
     fileset = pkgs.lib.fileset.unions [ ./elm.json ./src ./index.html ./style.css ./favicon.svg ./engine.mjs ./worker.mjs ./bridge.mjs ./presentation.mjs ];
@@ -75,6 +76,7 @@ let
     PLAYWRIGHT_BROWSERS_PATH = browsers;
     FONTCONFIG_FILE = fontConfig;
   } ''
+    test -e ${quality}
     export HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_CACHE_HOME="$TMPDIR/cache" XDG_DATA_HOME="$TMPDIR/data" XDG_STATE_HOME="$TMPDIR/state"
     mkdir -p "$HOME" "$out"
     node ${../tests/web.mjs} ${site} ${nativeCli}/bin/table-rust "$out"
@@ -93,4 +95,4 @@ let
       exec node ${../scripts/wasm-benchmark.mjs} "$@"
     '';
   };
-in { inherit site check benchmark; }
+in { inherit site check benchmark quality; }

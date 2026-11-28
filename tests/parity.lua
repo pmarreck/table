@@ -17,7 +17,8 @@ local function compare(args,data)
     end
     count=count+1
 end
-local formats={'csv','tsv','markdown','ir','ascii','ansi'}
+local formats={'csv','tsv','markdown','ir','ascii','ansi','ndjson'}
+for _,case in ipairs(require('tests.ndjson').cases()) do compare(case.args,case.input) end
 local source='name,value\n界,é\nA,12\n'
 for _,from in ipairs(formats) do
     local fixture=run(binaries[1],{'--from','csv','--to',from},source); assert(fixture.rc==0)
@@ -50,7 +51,7 @@ for _=1,35 do
         rows[#rows+1]=row
     end
     local data=H.csv(rows,'\r\n')
-    for _,to in ipairs({'csv','tsv','ir','markdown','ascii','ansi'}) do compare({'--from','csv','--to',to},data) end
+    for _,to in ipairs({'csv','tsv','ir','markdown','ascii','ansi','ndjson'}) do compare({'--from','csv','--to',to},data) end
 end
 for _,mode in ipairs({'never','always','auto'}) do
     for _,options in ipairs({{},{'--plain'},{'--widths','6,5'},{'--widths','4,5','--align','right,left'},{'--terminal-width','10'},{'--color','bad'},{'--overflow','bad'}}) do
@@ -111,5 +112,5 @@ for _,length in ipairs({0,1,15,16,17,31,32,33,63,64,65}) do
         end
     end
 end
-assert(count==858,'parity corpus lost cases')
+assert(count==1095,'parity corpus lost cases')
 print((diagnostic and 'Diagnostic' or 'Full')..' parity: '..count..' cases agree across '..#binaries..' CLIs')

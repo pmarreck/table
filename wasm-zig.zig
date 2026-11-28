@@ -53,6 +53,8 @@ export fn table_run() u32 {
 }
 fn execute(ctx: *core.Context) !void {
     const r = try p.parse(ctx.a, request.items);
+    if (r.operation != 0 and r.options.flags & 48 == 48) return ctx.bad("--keys and --arrays cannot be used together");
+    if (r.operation != 0 and r.destination != 7 and r.options.flags & 112 != 0) return ctx.bad("--keys, --arrays and --coerce-empty-to-null require NDJSON output");
     if (!std.unicode.utf8ValidateSlice(r.glyphs)) return ctx.bad("input is not UTF-8");
     const glyphs = if (r.glyphs.len > 0) r.glyphs else null;
     const source = if (r.source == 0) try ctx.detect(r.input, glyphs) else try p.format(r.source);
@@ -75,5 +77,9 @@ fn execute(ctx: *core.Context) !void {
         defer table_web_render_free(&buffer);
         if (status != 0) return ctx.bad("invalid display options or insufficient table width");
         result = try a.dupe(u8, if (buffer.data) |data| data[0..buffer.len] else "");
+    } else if (core.eq(destination, "ndjson")) {
+        const flags = r.options.flags;
+        const mode: @import("zig/ndjson.zig").Mode = if (flags & 16 != 0) .keys else if (flags & 32 != 0) .arrays else .auto;
+        result = try a.dupe(u8, try @import("zig/ndjson.zig").write(ctx, t, mode, flags & 64 != 0));
     } else result = try a.dupe(u8, try ctx.write(t, destination));
 }

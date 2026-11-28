@@ -1,5 +1,5 @@
 // Binary transport and a capability-limited WASI host shared by browser/tests.
-export const formats = ["auto", "csv", "tsv", "markdown", "ascii", "ansi", "ir"];
+export const formats = ["auto", "csv", "tsv", "markdown", "ascii", "ansi", "ir", "ndjson"];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const alignments = ["auto", "left", "right", "center"];
@@ -19,9 +19,12 @@ function positive(value, label) {
 export function packRequest(input, options = {}, inspect = false) {
     const data = typeof input === "string" ? encoder.encode(input) : input;
     if (!(data instanceof Uint8Array) || data.length > 8 * 1024 * 1024) throw new Error("Input must be no larger than 8 MiB.");
-    const source = choice(formats, options.from ?? "auto", "input format");
-    const destination = inspect ? 0 : choice(formats.slice(1), options.to ?? "csv", "output format") + 1;
+    const canonical = format => format === "jsonl" ? "ndjson" : format;
+    const source = choice(formats, canonical(options.from ?? "auto"), "input format");
+    const destination = inspect ? 0 : choice(formats.slice(1), canonical(options.to ?? "csv"), "output format") + 1;
     const rendering = destination === 4 || destination === 5;
+    const json = destination === 7;
+    const jsonMode = json ? choice(["auto", "keys", "arrays"], options.jsonMode ?? "auto", "JSON Lines row form") : 0;
     const glyphs = encoder.encode(options.glyphs ?? "");
     const columns = rendering ? (options.columns ?? []) : [];
     if (columns.length > 10000 || glyphs.length > 4096) throw new Error("Too many column or border options.");
@@ -29,7 +32,8 @@ export function packRequest(input, options = {}, inspect = false) {
     const view = new DataView(bytes.buffer);
     const word = (i, value) => view.setUint32(i * 4, value, true);
     [0x31574254, inspect ? 0 : 1, source, destination,
-        (options.header === false ? 0 : 1) | (options.allowLossy ? 2 : 0) | (options.plain ? 4 : 0) | (options.color === "always" ? 8 : 0),
+        (options.header === false ? 0 : 1) | (options.allowLossy ? 2 : 0) | (options.plain ? 4 : 0) | (options.color === "always" ? 8 : 0)
+        | (jsonMode === 1 ? 16 : 0) | (jsonMode === 2 ? 32 : 0) | (json && options.coerceEmptyToNull ? 64 : 0),
         rendering ? positive(options.width ?? 80, "Table width") : 80,
         rendering ? choice(decimals, options.decimal ?? ".", "decimal separator") : 0,
         rendering ? choice(alignments, options.alignment ?? "auto", "alignment") : 0,

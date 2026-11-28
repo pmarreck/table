@@ -1,7 +1,7 @@
 # Implementation parity
 
 Rust, Zig, Roc and LuaJIT independently implement the documented conversion
-model, intermediate grammar, CSV/TSV and Markdown dialects, visual-table parsing
+model, intermediate grammar, CSV/TSV, NDJSON/JSONL and Markdown dialects, visual-table parsing
 and source detection. The owner requested the compiled implementations on
 2026-11-05 and added LuaJIT on 2026-11-06. No implementation invokes another
 converter as its backend. All may invoke the same pinned predecessor renderer
@@ -13,11 +13,19 @@ integration tests against each, including streaming before EOF, PTY terminal
 width, header flags, failure output and bundled-renderer relocation. Every
 implementation also runs the same format-pair, autodetection, external CSV/GFM
 oracle and benchmark-fixture checks. A separate corpus compares exit status,
-stdout and stderr byte for byte for 858 cases across all four. About output is
+stdout and stderr byte for byte for 1,095 cases across all four. About output is
 validated separately because target ABI/runtime metadata legitimately differs.
 Finite agreement is evidence for these cases, not a proof over all possible
 inputs. Rust is a comparison reference, while the external parsers and fixed
 wire vectors provide separate correctness oracles.
+
+The NDJSON/JSONL contract adds 165 independently authored acceptance vectors,
+shared with both WASM engines through a hex-safe fixture. Existing cjson and
+JavaScript JSON parsers check ordinary values independently; byte-exact fixtures
+check arbitrary-precision numeric tokens without floating-point conversion.
+The Lua harness mechanically checks that the browser fixture matches its cases.
+Keyed objects, compact arrays, coercion options, aliases, malformed input and
+Unicode boundaries are covered. See [the format contract](ndjson.md).
 
 The shared harness runs in LuaJIT. CSV output is read by the separately packaged
 `csv` crate (1.4.0); cmark-gfm renders Markdown, and libxml2 extracts its cell
@@ -36,7 +44,7 @@ now match Rust and Zig.
 The full shared suite has passed natively on Linux x86-64 and macOS ARM64.
 Linux x86-64 checks also run all four ARM64 cross-built CLIs under pinned static
 QEMU and PRoot, with the same twelve CLI tests, shared acceptance checks and
-858-case parity corpus. The Rust harness and Lua runner execute as ARM64;
+1,095-case parity corpus. The Rust harness and Lua runner execute as ARM64;
 external CSV/GFM oracles remain native. LuaJIT's converter retains its normal
 JIT behavior while the test runner uses `-joff`. These are emulated results,
 not native ARM64 qualification. See [platform qualification](plan_context/platform-qualification.md).
@@ -57,5 +65,7 @@ its script is not a standalone static binary.
 
 The benchmark matrix and its verified fixtures are shared by all four.
 Preliminary Linux measurements using code from `a7c46aa` are in the README;
-all 48 cases are unbaselined. They do not establish general language performance or
-approval of a performance epoch.
+those measurements cover the earlier 48-case matrix. The current matrix has
+64 cases, including both NDJSON directions, and remains unbaselined. Historical
+measurements do not establish general language performance or approval of a
+performance epoch.

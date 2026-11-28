@@ -58,7 +58,7 @@ try {
     }
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
-    const formats = ["csv", "tsv", "markdown", "ascii", "ansi", "ir"];
+    const formats = ["csv", "tsv", "markdown", "ascii", "ansi", "ir", "ndjson"];
     const csv = 'name,value\n界,é\n"A, B",12\n';
     function native(input, from, to) {
         return execFileSync(cli, ["--from", from, "--to", to, ...(["ascii", "ansi"].includes(from) ? ["--allow-lossy"] : []), ...(["ascii", "ansi"].includes(to) ? ["--terminal-width", "80", "--color", "never"] : [])], { input, stdio: ["pipe", "pipe", "pipe"] });
@@ -83,6 +83,46 @@ try {
             cases++;
         }
     }
+    // JSON Lines controls exercise the same raw WASM output as the CLI.
+    await page.locator("#source-format").selectOption("csv");
+    await input.fill('name,n,empty\nAlice,2,\n');
+    await page.locator("#output-format").selectOption("ndjson");
+    assert.equal(await page.locator("#json-row-form").evaluate(node => node.tagName), "SELECT");
+    await page.locator("#json-row-form").selectOption("arrays");
+    await page.getByRole("checkbox", { name: "Emit null for empty cells" }).check();
+    await converted();
+    const compact = '["name","n","empty"]\n["Alice",2,null]\n';
+    assert.equal(await copied(), compact);
+    const jsonDownloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download result" }).click();
+    const jsonDownload = await jsonDownloadPromise;
+    assert.equal(jsonDownload.suggestedFilename(), "table.jsonl");
+    assert.equal(readFileSync(await jsonDownload.path(), "utf8"), compact);
+    await page.screenshot({ path: resolve(evidence, "ndjson.png"), fullPage: true });
+    await page.locator("#json-row-form").selectOption("keys");
+    await page.locator("#header-mode").selectOption("data");
+    await ready(); await convert.click();
+    await page.getByRole("alert").waitFor();
+    assert((await page.getByRole("alert").innerText()).includes("--keys requires header data"));
+    assert(await page.locator(".copy").isDisabled());
+    await page.locator("#header-mode").selectOption("header");
+    await converted();
+    assert.equal(await copied(), '{"name":"Alice","n":2,"empty":null}\n');
+    await page.locator("#json-row-form").selectOption("auto");
+    await page.getByRole("checkbox", { name: "Emit null for empty cells" }).uncheck();
+    await page.locator("#source-format").selectOption("auto");
+    await input.fill('["h","v"]\n["x",2]\n');
+    await page.waitForFunction(() => document.querySelector(".fingerprint").textContent.startsWith("NDJSON"));
+    await page.locator("#header-mode").selectOption("data");
+    await converted();
+    assert.equal(await copied(), '["h","v"]\n["x",2]\n');
+    await page.locator("#header-mode").selectOption("header");
+    await converted();
+    assert.equal(await copied(), '{"h":"x","v":2}\n');
+    await page.locator("#source-format").selectOption("ndjson");
+    await input.fill('{"a":1}\n{"b":2}\n');
+    await page.getByRole("alert").waitFor();
+    assert((await page.getByRole("alert").innerText()).includes("keys differ between rows"));
     await page.locator("#source-format").selectOption("csv");
     await input.fill(csv);
     await page.locator("#output-format").selectOption("ir");
@@ -149,6 +189,14 @@ try {
     assert((await mobilePage.locator("#result-output").inputValue()).includes("| Name"));
     assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile page overflows horizontally");
     await mobilePage.screenshot({ path: resolve(evidence, "mobile.png"), fullPage: true });
+    await mobilePage.locator("#output-format").selectOption("ndjson");
+    await mobilePage.locator("#json-row-form").selectOption("arrays");
+    await mobilePage.waitForFunction(() => !document.querySelector(".convert").disabled);
+    await mobilePage.locator(".convert").click();
+    await mobilePage.waitForFunction(() => !document.querySelector(".copy").disabled);
+    assert((await mobilePage.locator("#result-output").inputValue()).startsWith('["Name","Team","Score"]\n'));
+    assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile JSON controls overflow horizontally");
+    await mobilePage.screenshot({ path: resolve(evidence, "mobile-ndjson.png"), fullPage: true });
     assert.equal(await mobilePage.locator(".github-link").getAttribute("href"), "https://github.com/pmarreck/table");
     await mobile.close();
     await context.close();

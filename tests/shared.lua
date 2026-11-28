@@ -3,6 +3,7 @@ local H=require('harness')
 local B=require('benchmark')
 local binary,renderer,csv_oracle,markdown_cells=arg[1],arg[2],arg[3],arg[4]
 assert(binary and renderer and csv_oracle and markdown_cells,'all test prerequisites are required')
+require('tests.ndjson').run(binary)
 local function run(args,data) return H.run(binary,args,data) end
 local function convert(source,destination,data)
     local args={'--from',source,'--to',destination}
@@ -14,7 +15,7 @@ local function convert(source,destination,data)
 end
 local function success(result) assert(result.rc==0 and result.signal==0,result.stderr) end
 local function failure(result) assert(result.rc~=0 and #result.stderr>0 and result.stdout=='','failure must be visible without partial stdout') end
-local formats={'csv','tsv','markdown','ir','ascii','ansi'}
+local formats={'csv','tsv','markdown','ir','ascii','ansi','ndjson'}
 local source='name,value\n"A, B",12\nZ,3\n'
 for _,from in ipairs(formats) do
     local data=convert('csv',from,source)
@@ -53,7 +54,7 @@ for _,test in ipairs({
 local sanitized=run({'--from','csv','--to','ansi','--color','never'},'name\n"evil\27[31m\nnext"\n')
 success(sanitized); assert(not sanitized.stdout:find('\27',1,true) and sanitized.stdout:find('�',1,true))
 
--- Source detection: both spellings, all six formats, and explicit ambiguity.
+-- Source detection: both spellings, all seven formats, and explicit ambiguity.
 source='name,value\nAlice,2\n'
 for _,format in ipairs(formats) do
     local args={'--from','csv','--to',format}

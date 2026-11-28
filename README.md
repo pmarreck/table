@@ -8,7 +8,7 @@ cannot. A [versioned intermediate format](docs/intermediate-format.md) preserves
 cell contents and header presence between conversions.
 
 **[Open the online converter](https://pmarreck.github.io/table/)** for the same
-six formats in a responsive Elm interface. Conversion and fingerprinting run
+seven formats in a responsive Elm interface. Conversion and fingerprinting run
 locally in WebAssembly; your table is never uploaded.
 
 ```sh
@@ -94,10 +94,12 @@ rollback. Bundles include dependency and Unicode license notices.
 
 ## Formats and detection
 
-Choose the destination with `--to csv|tsv|markdown|ir|ascii|ansi`. When `--from`
+Choose the destination with `--to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl`. `ndjson`
+and `jsonl` are aliases. When `--from`
 is omitted (or set to `auto`), the converter examines the complete input. It
-recognizes a valid IR signature, Markdown table structure, boxed ASCII/ANSI
-tables, or a consistent multi-column CSV/TSV parse. Multiple matching formats,
+recognizes a valid IR signature, JSON Lines records, Markdown table structure,
+boxed ASCII/ANSI tables, or a consistent multi-column CSV/TSV parse. Valid JSON
+Lines takes precedence over incidental delimiters. Multiple matching formats,
 empty input and single-column delimited input require an explicit `--from`.
 Detection uses the source alone; the destination does not resolve ambiguity.
 Visual input still requires `--allow-lossy`. Use `--from` to override detection
@@ -113,6 +115,16 @@ option when reading them back. Input must be UTF-8 and rectangular. CSV accepts
 quoted fields and embedded newlines; TSV rejects embedded tabs and newlines
 when writing. Empty input represents no rows; a blank line represents one empty
 cell. CRLF and LF record endings are accepted.
+
+NDJSON/JSONL accepts object records with identical key sets, or rectangular
+array records. Array input uses its first row as headers by default;
+`--no-header` treats all arrays as data. Output defaults to keyed objects when
+headers exist and arrays otherwise. `--keys` requires headers; `--arrays` emits
+available headers once, followed by data arrays. Numeric text becomes JSON
+numbers without floating-point rounding; other cells remain strings. Empty
+cells stay `""` unless `--coerce-empty-to-null` is set. Use `--ndjson` or `--jsonl`
+as output shortcuts. `--json` also works, with a warning on stderr.
+See [JSON Lines forms, coercions and validation](docs/ndjson.md).
 
 Markdown requires a header and delimiter row. Input reads table-cell source,
 not rendered inline Markdown: it removes surrounding cell whitespace and
@@ -168,7 +180,7 @@ right, horizontal, vertical. For example, `--visual-glyphs '*,*,*,*,*,*,*,*,*,~,
 Horizontal, vertical and junction glyphs must be distinct from one another.
 An input cell containing the vertical separator is rejected as ambiguous.
 
-The Nix suite exercises all 36 format pairs on unclipped, unambiguous data,
+The Nix suite exercises all 49 format pairs on unclipped, unambiguous data,
 checks CSV against the independent Rust `csv` crate using control characters and
 randomized cells, checks rendered Markdown with the GFM reference parser, and
 runs the pinned predecessor's CLI checks for headers, options, colors, glyphs
@@ -180,7 +192,7 @@ are not a claim that visual tables recover clipped or padded source data.
 ### Online converter
 
 The [web app](https://pmarreck.github.io/table/) supports CSV, TSV, Markdown,
-ASCII, ANSI and IR in both directions, conservative format detection, header
+ASCII, ANSI, IR and NDJSON/JSONL in both directions, conservative format detection, header
 selection, per-column widths/alignment/clipping, color, decimal separators,
 plain layouts and custom input borders. Finite choices use dropdowns.
 Copy and Download retain the original output bytes. IR's preview substitutes
@@ -239,12 +251,14 @@ ARM64 runtime qualification remains open; Linux x86-64 checks additionally run
 the full shared suite under ARM64 emulation. Cross-builds and emulator results are
 separate evidence.
 
-`./bm` measures the same six workloads for all four implementations with
+`./bm` measures the same eight workloads for all four implementations with
 one-core and 12-core affinity settings. It requires every selected executable,
 checks complete output before accepting each timing, and records binary hashes.
 Use `./bm --implementation rust|zig|roc|luajit` for an explicit subset. The
 `TABLE_BENCHMARK_RUST`, `TABLE_BENCHMARK_ZIG`, `TABLE_BENCHMARK_ROC` and
 `TABLE_BENCHMARK_LUAJIT` variables can select other optimized executables.
+The JSON Lines workloads cover CSV → NDJSON and NDJSON → CSV. The historical
+measurements below predate those additions.
 
 ### Preliminary measurements
 

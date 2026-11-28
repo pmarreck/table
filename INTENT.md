@@ -1,11 +1,11 @@
 # Intent
 
 Provide a dependable command-line tool named `table` for converting tabular data
-between TSV, CSV, Markdown tables, ASCII tables and ANSI terminal tables. It is
+between TSV, CSV, NDJSON/JSONL, Markdown tables, ASCII tables and ANSI terminal tables. It is
 for people moving data among terminals, documents, forums and other media.
 
 Supersede the existing `tsv-to-ansi-table` converter while preserving its useful
-rendering capabilities and extending them to conversion among all five forms.
+rendering capabilities and extending them to conversion among these forms.
 Prefer accurate data and explicit limitations over silent loss or guessed results.
 
 The owner proposes an intermediate representation using the ASCII FS, GS, RS and

@@ -5,3 +5,5 @@ inbox/
 /target/
 /bin/*/
 /.nix-out/
+/web/elm-stuff/
+/web/review/elm-stuff/

@@ -1,8 +1,8 @@
 # Performance cases
 
-`./bm` declares the same six CLI workloads for Rust, Zig, Roc and LuaJIT: one-row
+`./bm` declares the same eight CLI workloads for Rust, Zig, Roc and LuaJIT: one-row
 startup, CSV to TSV, CSV to IR, Markdown to CSV, ASCII input to CSV, and CSV
-autodetection. The conversion cases use 4,096 rows. Each case launches five
+autodetection, CSV to NDJSON, and NDJSON to CSV. The conversion cases use 4,096 rows. Each case launches five
 fresh processes and records monotonic wall time from launch through collected
 output and exit, excluding output verification. Startup uses the same interval
 with one row; LuaJIT adapter startup is excluded. Process startup is fresh,
@@ -27,7 +27,11 @@ fixture family. It does not measure every detection candidate or ambiguity
 path; its observations and baseline remain pending.
 
 The growth cases measure CSV parse, intermediate encode and decode, and CSV
-write; Markdown parse and write; and visual-table parse and TSV write. Expected
+write; Markdown parse and write; visual-table parse and TSV write; and compact
+NDJSON parse and array output. The NDJSON fixture holds two columns and cell
+lengths fixed while varying record count, including a header and numeric cells.
+Its expected model is linear in record count, and complete expected bytes are
+constructed separately from the conversion. Expected
 time and retained data are linear in total input bytes and fields. Each row-count
 sweep holds its column distribution constant and validates every complete output
 against a separately constructed expected result after each timed operation.
@@ -53,7 +57,7 @@ quadratic and crossover growth, and unexpectedly constant counts. A separate
 reviewer accepted these controls before integration; the full Nix suite exercises
 them on Linux amd64 and macOS ARM64.
 
-`./performance-check` collects the eight Rust growth cases, both allocation
+`./performance-check` collects the ten Rust growth cases, both allocation
 cases, and all eight real-CLI startup cases through the same external-history
 engine. `./bm --startup-only` selects those startup cases explicitly. These fresh
 measurements run outside cached derivations and retain the existing retry,

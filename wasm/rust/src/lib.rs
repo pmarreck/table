@@ -125,11 +125,12 @@ fn format(id: u32) -> Result<&'static str, String> {
         4 => Ok("ascii"),
         5 => Ok("ansi"),
         6 => Ok("ir"),
+        7 => Ok("ndjson"),
         _ => Err("invalid browser conversion request".into()),
     }
 }
 fn source_id(name: &str) -> u32 {
-    (1..=6)
+    (1..=7)
         .find(|id| format(*id).as_deref() == Ok(name))
         .unwrap_or(0)
 }
@@ -141,9 +142,9 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
     let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
     if word(0) != 0x31574254
         || word(1) > 1
-        || word(2) > 6
-        || word(3) > 6
-        || word(4) & !15 != 0
+        || word(2) > 7
+        || word(3) > 7
+        || word(4) & !127 != 0
         || word(9) > 10000
         || word(11) > 8 * 1024 * 1024
     {
@@ -159,6 +160,8 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
     {
         return Err(bad());
     }
+    if word(1) != 0 && word(4) & 48 == 48 { return Err("--keys and --arrays cannot be used together".into()); }
+    if word(1) != 0 && word(3) != 7 && word(4) & 112 != 0 { return Err("--keys, --arrays and --coerce-empty-to-null require NDJSON output".into()); }
     let columns: Vec<Column> = (0..count)
         .map(|i| Column {
             index: word(12 + i * 4),
@@ -184,6 +187,7 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
     let t: Table = match source {
         "csv" | "tsv" => table::parse_delimited(text()?, source == "csv", word(4) & 1 != 0),
         "markdown" => table::markdown::parse(text()?),
+        "ndjson" => table::ndjson::parse(std::str::from_utf8(input).map_err(|_| "invalid NDJSON")?, word(4) & 1 != 0),
         "ascii" | "ansi" => table::visual_input::parse(text()?, source == "ansi", glyphs),
         "ir" => table::decode(input),
         _ => return Err(bad()),
@@ -209,6 +213,12 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
         "markdown" => table::markdown::write(&t)
             .map_err(str::to_string)?
             .into_bytes(),
+        "ndjson" => {
+            let mode = if word(4) & 16 != 0 { table::ndjson::OutputMode::Keys }
+                else if word(4) & 32 != 0 { table::ndjson::OutputMode::Arrays }
+                else { table::ndjson::OutputMode::Auto };
+            table::ndjson::write(&t, mode, word(4) & 64 != 0).map_err(str::to_string)?.into_bytes()
+        }
         "ascii" | "ansi" => {
             let fields: Vec<Slice> = t
                 .header

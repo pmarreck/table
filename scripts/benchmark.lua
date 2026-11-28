@@ -1,7 +1,10 @@
 local H=require('harness')
-local M={implementations={'rust','zig','roc','luajit'},workloads={'startup','csv-tsv','csv-ir','markdown-csv','ascii-csv','autodetect-csv'}}
+local M={implementations={'rust','zig','roc','luajit'},workloads={'startup','csv-tsv','csv-ir','markdown-csv','ascii-csv','autodetect-csv','csv-ndjson','ndjson-csv'}}
 function M.fixture(workload,n)
     local csv='name,count\n'..string.rep('alpha,42\n',n)
+    local json=string.rep('{"name":"alpha","count":42}\n',n)
+    if workload=='csv-ndjson' then return {'--from','csv','--ndjson'},csv,json end
+    if workload=='ndjson-csv' then return {'--from','ndjson','--to','csv'},json,csv end
     if workload=='startup' or workload=='csv-tsv' then return {'--from','csv','--to','tsv'},csv,'name\tcount\n'..string.rep('alpha\t42\n',n) end
     if workload=='csv-ir' then return {'--from','csv','--to','ir'},csv,'\28T1\29name\31count\30'..string.rep('alpha\31'..'42\30',n)..'\28' end
     if workload=='markdown-csv' then return {'--from','markdown','--to','csv'},'| name | count |\n| --- | --- |\n'..string.rep('| alpha | 42 |\n',n),csv end

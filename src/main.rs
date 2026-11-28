@@ -11,9 +11,14 @@ fn run() -> Result<(), String> {
     let mut explicit_color = false;
     let mut allow_lossy = false;
     let mut glyphs = None;
+    let (mut json_keys, mut json_arrays, mut empty_null, mut json_warning) = (false, false, false, false);
     while let Some(arg) = args.next() {
         let (key, inline) = match arg.split_once('=') { Some((key, value)) => (key, Some(value.to_owned())), None => (arg.as_str(), None) };
         match key {
+            "--jsonl" | "--ndjson" | "--json" if inline.is_none() => { to = Some("ndjson".into()); json_warning |= key == "--json"; }
+            "--keys" if inline.is_none() => json_keys = true,
+            "--arrays" if inline.is_none() => json_arrays = true,
+            "--coerce-empty-to-null" if inline.is_none() => empty_null = true,
             "--visual-glyphs" => {
                 glyphs = Some(match inline { Some(v) => v, None => args.next().ok_or("--visual-glyphs requires a value")? });
             }
@@ -32,20 +37,24 @@ fn run() -> Result<(), String> {
             "--header" if inline.is_none() => { header = true; header_explicit = true; }
             "--no-header" if inline.is_none() => { header = false; header_explicit = true; }
             "--about" if inline.is_none() => { println!("table {} — Convert tabular data; PF={}{} {}", env!("CARGO_PKG_VERSION"), platform(), variant(), env!("TABLE_BUILD_LABEL")); return Ok(()); }
-            "-h" | "--help" if inline.is_none() => { println!("Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi] --to csv|tsv|markdown|ir|ascii|ansi [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator."); return Ok(()); }
+            "-h" | "--help" if inline.is_none() => { println!("Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl] --to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator.\nNDJSON output: --ndjson or --jsonl, [--keys|--arrays], [--coerce-empty-to-null].\nNDJSON arrays use --header (default) or --no-header on input; --arrays includes available headers."); return Ok(()); }
             _ => return Err(format!("unknown option: {arg}")),
         }
     }
-    let to = to.ok_or("--to is required")?;
-    if !["csv", "tsv", "markdown", "ir", "ascii", "ansi"].contains(&to.as_str()) { return Err("output formats: csv, tsv, markdown, ir, ascii, ansi".into()); }
+    if json_warning { eprintln!("table: --json emits NDJSON/JSONL, not a single JSON document; use --jsonl or --ndjson"); }
+    let to = normalize(to.ok_or("--to is required")?);
+    if !["csv", "tsv", "markdown", "ir", "ascii", "ansi", "ndjson"].contains(&to.as_str()) { return Err("output formats: csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl".into()); }
+    if json_keys && json_arrays { return Err("--keys and --arrays cannot be used together".into()); }
+    if to != "ndjson" && (json_keys || json_arrays || empty_null) { return Err("--keys, --arrays and --coerce-empty-to-null require NDJSON output".into()); }
+    let json_mode = if json_keys { table::ndjson::OutputMode::Keys } else if json_arrays { table::ndjson::OutputMode::Arrays } else { table::ndjson::OutputMode::Auto };
     let autodetect = from.as_deref().is_none_or(|value| value == "auto");
     let mut input = Vec::new();
     let from = if autodetect {
         io::stdin().read_to_end(&mut input).map_err(|e| e.to_string())?;
         table::detect::detect(&input, glyphs.as_deref())?.to_owned()
-    } else { from.unwrap() };
-    if !["csv", "tsv", "markdown", "ir", "ascii", "ansi"].contains(&from.as_str()) { return Err("input formats: auto, csv, tsv, markdown, ir, ascii, ansi".into()); }
-    if header_explicit && from != "csv" && from != "tsv" { return Err("--header and --no-header apply only to CSV or TSV input".into()); }
+    } else { normalize(from.unwrap()) };
+    if !["csv", "tsv", "markdown", "ir", "ascii", "ansi", "ndjson"].contains(&from.as_str()) { return Err("input formats: auto, csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl".into()); }
+    if header_explicit && from != "csv" && from != "tsv" && from != "ndjson" { return Err("--header and --no-header apply only to CSV, TSV or NDJSON array input".into()); }
     let visual = to == "ascii" || to == "ansi";
     let visual_input = from == "ascii" || from == "ansi";
     if visual_input && !allow_lossy { return Err("visual input is lossy; pass --allow-lossy to accept padding removal and possible prior clipping".into()); }
@@ -70,12 +79,14 @@ fn run() -> Result<(), String> {
         "ir" => decode(&input),
         "ascii" | "ansi" => table::visual_input::parse(std::str::from_utf8(&input).map_err(|_| "input is not UTF-8")?, from == "ansi", glyphs.as_deref()),
         "markdown" => table::markdown::parse(std::str::from_utf8(&input).map_err(|_| "input is not UTF-8")?),
+        "ndjson" => table::ndjson::parse(std::str::from_utf8(&input).map_err(|_| "invalid NDJSON")?, header),
         "csv" | "tsv" => parse_delimited(std::str::from_utf8(&input).map_err(|_| "input is not UTF-8")?, from == "csv", header),
         _ => unreachable!(),
     }.map_err(str::to_owned)?;
     let output = match to.as_str() {
         "ir" => encode(&table).map_err(str::to_owned)?,
         "markdown" => table::markdown::write(&table).map(String::into_bytes).map_err(str::to_owned)?,
+        "ndjson" => table::ndjson::write(&table, json_mode, empty_null).map(String::into_bytes).map_err(str::to_owned)?,
         "csv" | "tsv" => write_delimited(&table, to == "csv").map(String::into_bytes).map_err(str::to_owned)?,
         "ascii" | "ansi" => {
             eprintln!("table: visual output may clip, pad, or sanitize cell contents");
@@ -86,6 +97,7 @@ fn run() -> Result<(), String> {
     io::stdout().write_all(&output).map_err(|e| e.to_string())
 }
 fn main() { if let Err(e) = run() { eprintln!("table: {e}"); std::process::exit(1); } }
+fn normalize(format: String) -> String { if format == "jsonl" { "ndjson".into() } else { format } }
 
 fn platform() -> &'static str {
     match (std::env::consts::OS, std::env::consts::ARCH) {

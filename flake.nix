@@ -116,6 +116,9 @@
           {
             printf '#!${targetPkgs.luajit}/bin/luajit\n'
             printf '%s\n' 'package.preload.table_config=function() return {native="${nativeIo}/lib/libtable-native.so",renderer="${rendererExe}"} end'
+            printf '%s\n' 'package.preload.table_ndjson=function()'
+            cat ndjson.lua
+            printf '\nend\n'
             cat table.lua
           } > "$out/bin/table-luajit"
           chmod +x "$out/bin/table-luajit"
@@ -142,6 +145,9 @@
         buildPhase = ''
           mkdir -p "$out/bin" "$out/libexec"
           printf '%s\n' 'package.preload.table_config=function() return {native="table-native.dll",renderer="tsv-to-ansi-table.exe"} end' > table-script.lua
+          printf '%s\n' 'package.preload.table_ndjson=function()' >> table-script.lua
+          cat luajit/ndjson.lua >> table-script.lua
+          printf '\nend\n' >> table-script.lua
           cat luajit/table.lua >> table-script.lua
           xxd -i table-script.lua > table-script.h
           $CC -O2 native/luajit-main.c -I. -I${lua}/include/luajit-2.1 ${lua}/bin/lua51.dll -o "$out/bin/table-luajit.exe"
@@ -246,7 +252,7 @@ EOF
           # Browser/WASM harnesses have their own required checks. Their edits
           # must not recompile every native CLI and cross target.
           fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./LICENSE ./src
-            (pkgs.lib.fileset.difference ./tests (pkgs.lib.fileset.unions [ ./tests/web.mjs ./tests/wasm.mjs ]))
+            (pkgs.lib.fileset.difference ./tests (pkgs.lib.fileset.unions [ ./tests/web.mjs ./tests/wasm.mjs ./tests/ndjson-wasm.mjs ]))
             (pkgs.lib.fileset.difference ./scripts ./scripts/wasm-benchmark.mjs)
             ./build ./profiling.json ./zig ./roc ];
         };
@@ -318,6 +324,10 @@ EOF
           bash tests/build-provenance.sh
           bash tests/nix-roots.sh
           zig test zig/intermediate.zig -O ReleaseSafe --cache-dir "$TMPDIR/zig-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
+          (
+            unset NIX_CFLAGS_COMPILE NIX_LDFLAGS
+            zig test zig/core.zig ${./native/io.c} ${unicodeSource}/utf8proc.c -I${unicodeSource} -lc -DTABLE_UNICODE_ONLY -DUTF8PROC_STATIC -O ReleaseSafe -target ${if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-musl" else "aarch64-macos"} --cache-dir "$TMPDIR/zig-core-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
+          )
           export HOME="$TMPDIR/roc-home" XDG_CACHE_HOME="$TMPDIR/roc-cache"
           mkdir -p "$HOME" "$XDG_CACHE_HOME"
           roc check roc/test.roc
@@ -398,6 +408,7 @@ EOF
       wasm-check = wasm.rust;
       web = web.site;
       web-check = web.check;
+      web-quality = web.quality;
       web-formatter = pkgs.elmPackages.elm-format;
       wasm-benchmark = web.benchmark;
       default = bundle canonical;

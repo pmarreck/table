@@ -69,7 +69,7 @@ let
     installCheckPhase = ''
       export HOME="$TMPDIR/wasm-home"
       mkdir -p "$HOME"
-      node ${pkgs.lib.fileset.toSource { root = ../.; fileset = pkgs.lib.fileset.unions [ ../tests/wasm.mjs ../web/engine.mjs ]; }}/tests/wasm.mjs \
+      node ${pkgs.lib.fileset.toSource { root = ../.; fileset = pkgs.lib.fileset.unions [ ../tests/wasm.mjs ../tests/ndjson-wasm.mjs ../tests/ndjson-vectors.json ../web/engine.mjs ]; }}/tests/wasm.mjs \
         "$out/table-rust.wasm" ${zig}/table-zig.wasm ${nativeCli}/bin/table-rust
     '';
   };
