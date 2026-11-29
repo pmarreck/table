@@ -31,3 +31,7 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 ## Retired 2026-11-25
 
 - [x] [PLAN] Verify browser behavior and privacy, publish through GitHub Pages, and link the repository's online version; all 13 live assets match the tested artifact, deployment and Mechatron pass, and the About box links to the site (done 2026-11-07 10:22 EST; commit ab9758a).
+
+## Retired 2026-11-28
+
+- [x] [PLAN] Qualify Rust 1.100.0 across native, oracle, cross and WASM routes with Cargo JSON discovery; all seven exact-commit CI targets pass (context: docs/plan_context/rust-1.100-assessment.md; done 2026-11-20 14:08 EST; commit 37f7618).
