@@ -181,6 +181,9 @@ try {
     assert(raw.startsWith("\x1cT1"));
     assert(!(await output.inputValue()).includes("\x1c"));
     assert((await page.locator("#ir-legend").innerText()).includes("FS"));
+    const irHelp = page.locator("#ir-help");
+    assert.match(await irHelp.innerText(), /T1 carries table data\. T2 adds metadata/);
+    assert.equal(await irHelp.getByRole("link", { name: "Read the IR format specification" }).getAttribute("href"), "https://github.com/pmarreck/table/blob/yolo/docs/intermediate-format.md");
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download result" }).click();
     const download = await downloadPromise;

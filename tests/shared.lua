@@ -18,6 +18,12 @@ local function success(result) assert(result.rc==0 and result.signal==0,result.s
 local function failure(result) assert(result.rc~=0 and #result.stderr>0 and result.stdout=='','failure must be visible without partial stdout') end
 local early_exit=run({'--help'},string.rep('x',1024*1024))
 success(early_exit); assert(early_exit.stdout:match('^Usage: table ') and early_exit.stderr=='')
+for _,line in ipairs({
+    'ASCII and ANSI input require --allow-lossy.',
+    'HTML input reads one rectangular table and supports inline colors.',
+    'IR input accepts T1 and T2. IR output uses T1 without metadata and T2 with metadata.',
+    'Color loss is reported on stderr.',
+}) do assert(early_exit.stdout:find(line,1,true),'missing help guidance: '..line) end
 local formats={'csv','tsv','markdown','ir','ascii','ansi','ndjson','html'}
 local source='name,value\n"A, B",12\nZ,3\n'
 for _,from in ipairs(formats) do

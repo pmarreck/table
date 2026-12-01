@@ -161,12 +161,17 @@ view model =
                     Nothing ->
                         H.text ""
                 , if model.destination == Ir then
-                    H.aside [ A.class "ir-notice" ]
-                        [ H.strong [] [ H.text "Printable view, original bytes." ]
+                    H.aside [ A.id "ir-help", A.class "ir-notice" ]
+                        [ H.strong [] [ H.text "IR preview and download" ]
                         , H.p []
-                            [ H.text "IR uses non-printing FS, GS, RS and US separators. The preview shows "
+                            [ H.text "T1 carries table data. T2 adds metadata such as foreground and background colors. "
+                            , H.a [ A.href "https://github.com/pmarreck/table/blob/yolo/docs/intermediate-format.md" ] [ H.text "Read the IR format specification" ]
+                            , H.text "."
+                            ]
+                        , H.p []
+                            [ H.text "The preview shows control bytes as "
                             , H.a [ A.href "https://github.com/pmarreck/printable_binary" ] [ H.text "printable-binary" ]
-                            , H.text " glyphs; copy and download use the raw IR. Some apps hide or alter control characters. Download is safest for exact bytes."
+                            , H.text " glyphs. Copy and Download use the original IR. Download the .ir file if you need exact bytes across applications."
                             ]
                         , H.div [ A.id "ir-legend", A.class "ir-legend" ] [ H.text model.legend ]
                         ]

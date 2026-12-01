@@ -1,23 +1,46 @@
 # Table intermediate representation
 
-This is a byte format for exactly one table, not terminal output. Its fields are
-valid UTF-8 strings and may contain any Unicode scalar value, including NUL,
-newlines, ESC and FS/GS/RS/US. The marker definitions below are byte values in hexadecimal.
+IR stores one table. Both versions preserve cell text, row order, column count
+and header presence. T2 adds scoped metadata such as foreground and background
+color. The converter reads either version and writes T2 when metadata is present.
 
-## T1
-
+```sh
+table --from html --to ir < report.html > report.ir
+table --from ir --to html < report.ir > restored.html
 ```
-document = FS "T1" [ GS row ] *row FS
-row      = field *( US field ) RS
-field    = *( ordinary / escape )
-escape   = ESC ( "e" / "f" / "g" / "r" / "u" )
-FS = 1c; GS = 1d; RS = 1e; US = 1f; ESC = 1b
+
+IR contains control bytes. The online converter displays these as printable
+glyphs and copies the original IR. Download the `.ir` file when you need exact
+bytes across applications. [Online converter](https://pmarreck.github.io/table/)
+
+## Shared byte rules
+
+Fields are UTF-8 and can contain any Unicode scalar value, including NUL,
+newlines and literal separator characters. The following marker values are hexadecimal.
+
+```text
+ESC = 1b
+FS  = 1c
+GS  = 1d
+RS  = 1e
+US  = 1f
+
+field  = *(ordinary / escape)
+escape = ESC ("e" / "f" / "g" / "r" / "u")
 ```
 
 `e`, `f`, `g`, `r`, and `u` encode literal ESC, FS, GS, RS, and US,
-respectively. `ordinary` is any byte except those five, provided the decoded
-field is valid UTF-8. No other escape is legal. GS marks the sole header row,
-which must come first; it is absent when there is no header. Every row has at
+respectively. `ordinary` is any byte outside those five. The decoded field
+must be valid UTF-8. The same rules apply to T2 metadata values.
+
+## T1
+
+```text
+document = FS "T1" [ GS row ] *row FS
+row      = field *( US field ) RS
+```
+
+GS introduces the optional first row as the header. Every row has at
 least one field, and all rows in a table have the same field count. A row with
 one empty field is `RS`; two empty fields are `US RS`. A table with no rows is
 `FS T1 FS`, distinct from a table with an empty header. EOF before the closing
@@ -38,8 +61,6 @@ same bytes. The tests include fixed wire vectors, every ASCII scalar, malformed
 escapes and structural markers; they are examples supporting this argument,
 not an exhaustive proof of every possible input length.
 
-T1 preserves cell contents, header presence, row order and column count. It carries no metadata.
-
 ## T2
 
 T2 adds metadata to four scopes. A block immediately follows the scope's
@@ -53,21 +74,23 @@ row      = RS [metadata] 1*cell
 cell     = US [metadata] field
 metadata = ESC "[" [pair *(RS pair)] ESC "]"
 pair     = key US value
+value    = field
 ```
 
-`value` and `field` share the T1 UTF-8 and literal escape rules. `key` starts
-with an ASCII lowercase letter and may continue with lowercase letters,
+`key` starts with an ASCII lowercase letter and may continue with lowercase letters,
 digits, dots, hyphens and underscores. A scope may contain a key only once.
 The optional header group comes first and holds exactly one row. Each body
 group starts a fresh group scope. All rows still have the same field count.
 
-`c` is foreground color and `bgc` is background color. They accept three or
-six hex digits, with no `#`. Three digits expand by duplication. Each key
-inherits independently from the nearest containing scope when omitted. IR
-round trips retain unknown metadata keys and their UTF-8 values, including
-escaped literal separators.
+`c` is foreground color and `bgc` is background color. Each takes three or
+six hex digits without a leading `#`. Hex input is case-insensitive. Three
+digits expand by duplication, so `f80` becomes `ff8800`. Each color independently
+uses the nearest value in its cell, row, group or table. An uncolored group
+inherits from the table. Unknown keys and their UTF-8 values survive IR
+round trips at their original scopes.
 
-This example uses names for the raw separators. Line breaks and spaces separate tokens.
+This example names the raw separators. Only the shown tokens are written. Spaces
+and line breaks lay out the diagram.
 
 ```text
 FS T2 ESC [ bgc US 333 ESC ]
@@ -79,9 +102,14 @@ FS
 ```
 
 Both cells inherit the gray background. Alice gets the foreground defined on
-her cell and Bob gets the row's green foreground. Writers sort keys and emit
-six lowercase hex digits. Tables with no metadata use T1, including when the
-input used T2 without metadata.
+her cell and Bob gets the row's green foreground. Writers omit empty metadata
+blocks, sort keys by byte value and emit six lowercase hex digits. Re-encoding
+a table with no metadata produces T1, even when the input used T2.
+
+T2 readers reject duplicate keys, malformed metadata and escapes, invalid
+color values, ragged rows and extra bytes after the closing FS. Metadata
+errors identify the affected scope. In a metadata block, `ESC ]` ends the
+block. A literal ESC in a value still uses `ESC e`.
 
 Rendered tables may be clipped, padded or sanitized. HTML and ANSI output
 can represent colors within their respective limitations. Conversions that
