@@ -35,3 +35,7 @@ Completed PLAN.md items retired by plan-retire, oldest retirement first.
 ## Retired 2026-11-28
 
 - [x] [PLAN] Qualify Rust 1.100.0 across native, oracle, cross and WASM routes with Cargo JSON discovery; all seven exact-commit CI targets pass (context: docs/plan_context/rust-1.100-assessment.md; done 2026-11-20 14:08 EST; commit 37f7618).
+
+## Retired 2026-11-30
+
+- [x] [PLAN] Add independently reviewed allocation-growth, zero-residual and performance-inventory controls to ./test on Linux amd64 and macOS ARM64 (context: docs/performance.md; done 2026-11-20 14:08 EST; commit 37f7618).

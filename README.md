@@ -19,9 +19,9 @@ printf 'name,count\nAlice,2\n' | table --to markdown
 ```
 
 Rust, Zig, Roc and LuaJIT provide the same CLI. All four pass one shared
-acceptance suite and 858 direct output/status/error comparisons on Linux x86-64
-and macOS ARM64. The same checks also pass for all four Linux ARM64 CLIs under
-QEMU/PRoot emulation. Rust remains the checked-in default while broader platform
+acceptance suite and 1,200 exact stdout, stderr and exit-status comparisons on
+Linux x86-64 and under Linux ARM64 emulation. Mechatron also runs the macOS
+ARM64 package checks. Rust remains the checked-in default while broader platform
 qualification is completed. Roc is intended to become the default after that
 qualification. See
 [implementation parity](docs/implementation-parity.md).
@@ -224,8 +224,9 @@ the pinned printable-binary glyphs for control characters; copying uses raw IR,
 and downloading preserves exact bytes. The preview itself is not an IR encoding.
 
 `nix build .#web` builds all static assets using pinned Elm and WASM toolchains.
-`./test` includes shared conformance cases for **both Rust and Zig** WASM guests, plus all
-64 browser conversion routes, fingerprinting, options, raw clipboard/download
+`./test` exercises **both Rust and Zig** WASM guests with 106 format and layout
+cases plus shared fixtures for JSON Lines and HTML colors. It covers all 64
+browser conversion routes, fingerprinting, options, raw clipboard/download
 checks, stale-result protection, inert HTML, local-only requests and mobile
 layout. Browser tests replace the clipboard with a collecting adapter.
 GitHub Actions publishes the checked static artifact to Pages; Mechatron remains

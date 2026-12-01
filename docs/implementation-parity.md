@@ -1,7 +1,7 @@
 # Implementation parity
 
 Rust, Zig, Roc and LuaJIT independently implement the documented conversion
-model, intermediate grammar, CSV/TSV, NDJSON/JSONL and Markdown dialects, visual-table parsing
+model, intermediate grammar, CSV/TSV, NDJSON/JSONL, Markdown, HTML, visual-table parsing
 and source detection. The owner requested the compiled implementations on
 2026-11-05 and added LuaJIT on 2026-11-06. No implementation invokes another
 converter as its backend. All may invoke the same pinned predecessor renderer
@@ -13,7 +13,7 @@ integration tests against each, including streaming before EOF, PTY terminal
 width, header flags, failure output and bundled-renderer relocation. Every
 implementation also runs the same format-pair, autodetection, external CSV/GFM
 oracle and benchmark-fixture checks. A separate corpus compares exit status,
-stdout and stderr byte for byte for 1,095 cases across all four. About output is
+stdout and stderr byte for byte for 1,200 cases across all four. About output is
 validated separately because target ABI/runtime metadata legitimately differs.
 Finite agreement is evidence for these cases, not a proof over all possible
 inputs. Rust is a comparison reference, while the external parsers and fixed
@@ -26,6 +26,12 @@ check arbitrary-precision numeric tokens without floating-point conversion.
 The Lua harness mechanically checks that the browser fixture matches its cases.
 Keyed objects, compact arrays, coercion options, aliases, malformed input and
 Unicode boundaries are covered. See [the format contract](ndjson.md).
+
+The HTML and color contract reuses 31 independently specified fixtures in
+the four CLIs and both WASM guests. The fixture checks literal T1 and T2
+bytes, projected inherited colors, ANSI palette and truecolor input, safe
+HTML output, warning behavior and scoped rejections. See the
+[T2 grammar and inheritance rules](intermediate-format.md#t2).
 
 The shared harness runs in LuaJIT. CSV output is read by the separately packaged
 `csv` crate (1.4.0); cmark-gfm renders Markdown, and libxml2 extracts its cell
@@ -41,10 +47,10 @@ against expected CSV or required rejection. The new boundary cases exposed a
 preexisting Roc/LuaJIT diagnostic mismatch for a lone vertical separator; both
 now match Rust and Zig.
 
-The full shared suite has passed natively on Linux x86-64 and macOS ARM64.
-Linux x86-64 checks also run all four ARM64 cross-built CLIs under pinned static
+The current suite has passed natively on Linux x86-64. Mechatron also runs the
+macOS ARM64 package checks. Linux x86-64 checks run all four ARM64 cross-built CLIs under pinned static
 QEMU and PRoot, with the same twelve CLI tests, shared acceptance checks and
-1,095-case parity corpus. The Rust harness and Lua runner execute as ARM64;
+1,200-case parity corpus. The Rust harness and Lua runner execute as ARM64;
 external CSV/GFM oracles remain native. LuaJIT's converter retains its normal
 JIT behavior while the test runner uses `-joff`. These are emulated results,
 not native ARM64 qualification. See [platform qualification](plan_context/platform-qualification.md).

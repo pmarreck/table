@@ -25,4 +25,8 @@ Read ANSI SGR base and bright palette colors, indexed colors and RGB, including 
 
 Use independently specified wire and conversion cases in the CLI and WASM suites. Cover literal controls and delimiters, empty styled cells, one-channel overrides and scope resets, 3/6-digit colors, bad metadata and HTML colors, all ANSI color families, unsupported destinations, warnings on stderr, and malformed input with no partial output.
 
+The shared runner passed 31 HTML and color fixtures in every CLI on Linux x86-64 and emulated Linux ARM64, with 1,200 byte-exact CLI comparisons on each architecture. Both WASM guests passed the same fixtures and 106 format and layout cases. The Elm browser check passed all 64 conversion routes and checked scoped warnings, inert HTML, raw IR and HTML bytes, and mobile layout.
+
+The lookup tables are generated with `node scripts/html-reference-data.mjs` from a WHATWG `entities.json` download and the CSS Color 4 draft of November 23, 2026. The generator takes the two saved inputs as positional arguments. [WHATWG named character references](https://html.spec.whatwg.org/entities.json) and [CSS Color 4 named colors](https://www.w3.org/TR/2026/CRD-css-color-4-20261123/#named-colors).
+
 References: [HTML table model](https://html.spec.whatwg.org/multipage/tables.html), [CSS Color hex notation](https://www.w3.org/TR/css-color-4/#hex-notation), and [XTerm SGR parameters](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html).
