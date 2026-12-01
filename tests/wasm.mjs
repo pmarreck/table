@@ -3,12 +3,15 @@ import { readFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createEngine, formats } from "../web/engine.mjs";
 import { assertNdjson } from "./ndjson-wasm.mjs";
+import { assertHtmlColor } from "./html-color-wasm.mjs";
 const [rustFile, zigFile, cli] = process.argv.slice(2);
 assert(rustFile && zigFile && cli);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const engines = await Promise.all([rustFile, zigFile].map(path => createEngine(readFileSync(path))));
+assert.deepEqual(formats, ["auto", "csv", "tsv", "markdown", "ascii", "ansi", "ir", "ndjson", "html"]);
 assertNdjson(engines);
+assertHtmlColor(engines);
 function native(input, from, to, args = []) {
     return new Uint8Array(execFileSync(cli, ["--from", from, "--to", to, ...(["ascii", "ansi"].includes(from) ? ["--allow-lossy"] : []), ...(["ascii", "ansi"].includes(to) ? ["--terminal-width", "512", "--color", "never"] : []), ...args], { input, stdio: ["pipe", "pipe", "pipe"] }));
 }
@@ -48,6 +51,11 @@ for (const engine of engines) {
         const restored = engine.convert(json.bytes, { from: "jsonl", to: "csv" });
         assert(restored.ok, restored.error);
         assert.deepEqual(restored.bytes, data);
+        const html = engine.convert(data, { from: "csv", to: "html" });
+        assert(html.ok, html.error);
+        const fromHtml = engine.convert(html.bytes, { from: "html", to: "csv" });
+        assert(fromHtml.ok, fromHtml.error);
+        assert.deepEqual(fromHtml.bytes, data);
     }
     assert(engine.memory.buffer.byteLength <= initial + 8 * 65536, "WASM memory grows between repeated small requests");
 }

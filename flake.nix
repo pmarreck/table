@@ -105,6 +105,27 @@
         '';
         installPhase = ''mkdir -p "$out/lib"; cp libtable-native.so "$out/lib/"'';
       };
+      luaModules = pkgs.runCommand "table-lua-modules" { } ''
+        {
+          printf '%s\n' 'package.preload.table_html_data=function() return { entities=[=['
+          cat ${./src/html-entities.tsv}
+          printf '%s\n' ']=], colors=[=['
+          cat ${./src/css-colors.tsv}
+          printf '%s\n' ']=] } end'
+          ${pkgs.lib.concatMapStringsSep "\n" (module: ''
+            printf '%s\n' 'package.preload.table_${module.name}=function()'
+            cat ${module.file}
+            printf '\nend\n'
+          '') [
+            { name = "ndjson"; file = ./luajit/ndjson.lua; }
+            { name = "styled_ir"; file = ./luajit/styled_ir.lua; }
+            { name = "html"; file = ./luajit/html.lua; }
+            { name = "html_color"; file = ./luajit/html_color.lua; }
+            { name = "html_entities"; file = ./luajit/html_entities.lua; }
+            { name = "ansi_color"; file = ./luajit/ansi_color.lua; }
+          ]}
+        } > "$out"
+      '';
       luaPackageFor = targetPkgs: platform: rendererExe: let
         nativeIo = nativeIoFor targetPkgs platform rendererExe;
       in pkgs.stdenvNoCC.mkDerivation {
@@ -116,9 +137,7 @@
           {
             printf '#!${targetPkgs.luajit}/bin/luajit\n'
             printf '%s\n' 'package.preload.table_config=function() return {native="${nativeIo}/lib/libtable-native.so",renderer="${rendererExe}"} end'
-            printf '%s\n' 'package.preload.table_ndjson=function()'
-            cat ndjson.lua
-            printf '\nend\n'
+            cat ${luaModules}
             cat table.lua
           } > "$out/bin/table-luajit"
           chmod +x "$out/bin/table-luajit"
@@ -145,9 +164,7 @@
         buildPhase = ''
           mkdir -p "$out/bin" "$out/libexec"
           printf '%s\n' 'package.preload.table_config=function() return {native="table-native.dll",renderer="tsv-to-ansi-table.exe"} end' > table-script.lua
-          printf '%s\n' 'package.preload.table_ndjson=function()' >> table-script.lua
-          cat luajit/ndjson.lua >> table-script.lua
-          printf '\nend\n' >> table-script.lua
+          cat ${luaModules} >> table-script.lua
           cat luajit/table.lua >> table-script.lua
           xxd -i table-script.lua > table-script.h
           $CC -O2 native/luajit-main.c -I. -I${lua}/include/luajit-2.1 ${lua}/bin/lua51.dll -o "$out/bin/table-luajit.exe"
@@ -170,6 +187,17 @@
           export HOME="$TMPDIR/roc-home" XDG_CACHE_HOME="$TMPDIR/roc-cache"
           mkdir -p "$HOME" "$XDG_CACHE_HOME" "$out/bin" "$out/libexec"
           printf '%s\n' 'BuildInfo :: [].{' 'about = "table 0.1.0 — Convert tabular data; PF=${platform}${pkgs.lib.optionalString (pkgs.lib.hasSuffix "musl" target) " VARIANT=musl"} ${buildLabel}"' 'renderer = "${rendererExe}"' '}' > roc/BuildInfo.roc
+          {
+            printf '%s\n' 'HtmlData :: [].{'
+            for name in entities colors; do
+              data=${./src/html-entities.tsv}
+              if [ "$name" = colors ]; then data=${./src/css-colors.tsv}; fi
+              printf '\t%s = "' "$name"
+              awk -F '\t' '{printf "%s\\t%s\\n", $1, $2}' "$data"
+              printf '"\n'
+            done
+            printf '}\n'
+          } > roc/HtmlData.roc
           flags=(
             --replace-dep https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst ${renderer.packages.${system}.default.ROC_PLATFORM}/main.roc
             --replace-dep https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst ${renderer.packages.${system}.default.ROC_HTTP}/main.roc
@@ -195,6 +223,8 @@
           export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-global" ZIG_LOCAL_CACHE_DIR="$TMPDIR/zig-local"
           unset NIX_CFLAGS_COMPILE NIX_LDFLAGS
           target=${target}
+          cp ${./src/html-entities.tsv} zig/html-entities.tsv
+          cp ${./src/css-colors.tsv} zig/css-colors.tsv
           zig build-obj zig/main.zig -lc -OReleaseFast -target "$target" -fcompiler-rt -femit-bin=core.o
           mkdir -p "$out/bin" "$out/libexec"
           zig cc -O3 -target "$target" native/entry.c native/io.c ${unicodeSource}/utf8proc.c core.o -I${unicodeSource} -DUTF8PROC_STATIC -DTABLE_RENDERER='"${rendererExe}"' -DTABLE_ABOUT='"table 0.1.0 — Convert tabular data; PF=${platform}${pkgs.lib.optionalString (pkgs.lib.hasSuffix "musl" target) " VARIANT=musl"} ${buildLabel}"' -o "$out/bin/table-zig${pkgs.lib.optionalString (pkgs.lib.hasInfix "windows" target) ".exe"}"
@@ -252,7 +282,7 @@ EOF
           # Browser/WASM harnesses have their own required checks. Their edits
           # must not recompile every native CLI and cross target.
           fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./LICENSE ./src
-            (pkgs.lib.fileset.difference ./tests (pkgs.lib.fileset.unions [ ./tests/web.mjs ./tests/wasm.mjs ./tests/ndjson-wasm.mjs ]))
+            (pkgs.lib.fileset.difference ./tests (pkgs.lib.fileset.unions [ ./tests/web.mjs ./tests/wasm.mjs ./tests/ndjson-wasm.mjs ./tests/html-color-wasm.mjs ]))
             (pkgs.lib.fileset.difference ./scripts ./scripts/wasm-benchmark.mjs)
             ./build ./profiling.json ./zig ./roc ];
         };
@@ -326,6 +356,8 @@ EOF
           zig test zig/intermediate.zig -O ReleaseSafe --cache-dir "$TMPDIR/zig-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
           (
             unset NIX_CFLAGS_COMPILE NIX_LDFLAGS
+            cp src/html-entities.tsv zig/html-entities.tsv
+            cp src/css-colors.tsv zig/css-colors.tsv
             zig test zig/core.zig ${./native/io.c} ${unicodeSource}/utf8proc.c -I${unicodeSource} -lc -DTABLE_UNICODE_ONLY -DUTF8PROC_STATIC -O ReleaseSafe -target ${if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-musl" else "aarch64-macos"} --cache-dir "$TMPDIR/zig-core-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
           )
           export HOME="$TMPDIR/roc-home" XDG_CACHE_HOME="$TMPDIR/roc-cache"

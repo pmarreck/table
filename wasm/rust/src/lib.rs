@@ -1,6 +1,6 @@
 //! Single-worker owned-buffer ABI; no caller-provided allocation/free pairs.
 use std::sync::Mutex;
-use table::Table;
+use table::convert;
 
 #[repr(C)]
 struct Column {
@@ -51,6 +51,7 @@ struct State {
     source: u32,
     rows: u32,
     columns: u32,
+    warnings: u32,
 }
 static STATE: Mutex<State> = Mutex::new(State {
     request: Vec::new(),
@@ -58,6 +59,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     source: 0,
     rows: 0,
     columns: 0,
+    warnings: 0,
 });
 #[no_mangle]
 pub extern "C" fn table_request(length: u32) -> usize {
@@ -66,6 +68,7 @@ pub extern "C" fn table_request(length: u32) -> usize {
     s.source = 0;
     s.rows = 0;
     s.columns = 0;
+    s.warnings = 0;
     s.request.clear();
     if length < 48 || length > 16 * 1024 * 1024 {
         return 0;
@@ -98,17 +101,23 @@ pub extern "C" fn table_columns() -> u32 {
     STATE.lock().unwrap().columns
 }
 #[no_mangle]
+pub extern "C" fn table_warnings() -> u32 {
+    STATE.lock().unwrap().warnings
+}
+#[no_mangle]
 pub extern "C" fn table_run() -> u32 {
     let mut s = STATE.lock().unwrap();
     s.source = 0;
     s.rows = 0;
     s.columns = 0;
+    s.warnings = 0;
     match execute(&s.request) {
-        Ok((bytes, source, rows, columns)) => {
+        Ok((bytes, source, rows, columns, warnings)) => {
             s.result = bytes;
             s.source = source;
             s.rows = rows;
             s.columns = columns;
+            s.warnings = warnings;
             0
         }
         Err(message) => {
@@ -126,15 +135,16 @@ fn format(id: u32) -> Result<&'static str, String> {
         5 => Ok("ansi"),
         6 => Ok("ir"),
         7 => Ok("ndjson"),
+        8 => Ok("html"),
         _ => Err("invalid browser conversion request".into()),
     }
 }
 fn source_id(name: &str) -> u32 {
-    (1..=7)
+    (1..=8)
         .find(|id| format(*id).as_deref() == Ok(name))
         .unwrap_or(0)
 }
-fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
+fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32, u32), String> {
     let bad = || "invalid browser conversion request".to_string();
     if bytes.len() < 48 {
         return Err(bad());
@@ -142,9 +152,9 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
     let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
     if word(0) != 0x31574254
         || word(1) > 1
-        || word(2) > 7
-        || word(3) > 7
-        || word(4) & !127 != 0
+        || word(2) > 8
+        || word(3) > 8
+        || word(4) & !255 != 0
         || word(9) > 10000
         || word(11) > 8 * 1024 * 1024
     {
@@ -179,24 +189,16 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
     };
     let input = &bytes[start + glyph_len..];
     let source = if word(2) == 0 {
-        table::detect::detect(input, glyphs).map_err(str::to_string)?
+        table::detect::detect(input, glyphs)?
     } else {
         format(word(2))?
     };
-    let text = || std::str::from_utf8(input).map_err(|_| "input is not UTF-8");
-    let t: Table = match source {
-        "csv" | "tsv" => table::parse_delimited(text()?, source == "csv", word(4) & 1 != 0),
-        "markdown" => table::markdown::parse(text()?),
-        "ndjson" => table::ndjson::parse(std::str::from_utf8(input).map_err(|_| "invalid NDJSON")?, word(4) & 1 != 0),
-        "ascii" | "ansi" => table::visual_input::parse(text()?, source == "ansi", glyphs),
-        "ir" => table::decode(input),
-        _ => return Err(bad()),
-    }
-    .map_err(str::to_string)?;
+    let (table, mixed) = convert::parse(source, input, word(4) & 1 != 0, glyphs)?;
+    let t = &table.text;
     let nrows = t.rows.len() as u32;
     let ncols = t.header.iter().chain(&t.rows).next().map_or(0, Vec::len) as u32;
     if word(1) == 0 {
-        return Ok((vec![], source_id(source), nrows, ncols));
+        return Ok((vec![], source_id(source), nrows, ncols, 0));
     }
     if matches!(source, "ascii" | "ansi") && word(4) & 2 == 0 {
         return Err(
@@ -205,20 +207,10 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
         );
     }
     let destination = format(word(3))?;
+    let has_colors = table.has_colors();
+    let paint = has_colors && destination == "ansi" && word(4) & (128 | 4) == 0;
+    let mut preserved = matches!(destination, "html" | "ir");
     let output = match destination {
-        "ir" => table::encode(&t).map_err(str::to_string)?,
-        "csv" | "tsv" => table::write_delimited(&t, destination == "csv")
-            .map_err(str::to_string)?
-            .into_bytes(),
-        "markdown" => table::markdown::write(&t)
-            .map_err(str::to_string)?
-            .into_bytes(),
-        "ndjson" => {
-            let mode = if word(4) & 16 != 0 { table::ndjson::OutputMode::Keys }
-                else if word(4) & 32 != 0 { table::ndjson::OutputMode::Arrays }
-                else { table::ndjson::OutputMode::Auto };
-            table::ndjson::write(&t, mode, word(4) & 64 != 0).map_err(str::to_string)?.into_bytes()
-        }
         "ascii" | "ansi" => {
             let fields: Vec<Slice> = t
                 .header
@@ -239,7 +231,7 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
                 .collect();
             let options = Options {
                 terminal: word(5),
-                flags: word(4),
+                flags: if paint { word(4) & !8 } else { word(4) },
                 decimal: word(6),
                 alignment: word(7),
                 overflow: word(8),
@@ -271,9 +263,22 @@ fn execute(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, u32), String> {
                 unsafe { std::slice::from_raw_parts(buffer.data, buffer.len) }.to_vec()
             };
             unsafe { table_web_render_free(&mut buffer) };
-            result
+            if paint {
+                match table::ansi_output::paint(&table, &result) {
+                    Ok(painted) => { preserved = true; painted }
+                    Err(_) => result,
+                }
+            } else {
+                result
+            }
         }
-        _ => return Err(bad()),
+        _ => {
+            let mode = if word(4) & 16 != 0 { table::ndjson::OutputMode::Keys }
+                else if word(4) & 32 != 0 { table::ndjson::OutputMode::Arrays }
+                else { table::ndjson::OutputMode::Auto };
+            convert::write(destination, &table, mode, word(4) & 64 != 0)?
+        }
     };
-    Ok((output, source_id(source), nrows, ncols))
+    let warnings = u32::from(has_colors && !preserved) | (u32::from(mixed) << 1);
+    Ok((output, source_id(source), nrows, ncols, warnings))
 }

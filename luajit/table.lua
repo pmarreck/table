@@ -2,6 +2,9 @@
 local ffi=require('ffi')
 local config=require('table_config')
 local json_lines=require('table_ndjson')
+local html=require('table_html')
+local styled=require('table_styled_ir')
+local ansi_color=require('table_ansi_color')
 ffi.cdef[[
 typedef struct { unsigned char *data; size_t len; } TableBytes;
 typedef struct { TableBytes out, err; int status; } TableProcess;
@@ -10,6 +13,7 @@ const char *table_about(void); const char *table_renderer(void); uint64_t table_
 int table_tty(void); uint64_t table_env_columns(void);
 int table_next(const unsigned char *,size_t,int32_t *); int table_white(int32_t); int table_safe(int32_t);
 int64_t table_width(const unsigned char *,size_t);
+int64_t table_width_prefix(const unsigned char *,size_t,uint32_t);
 int table_process(const char *,char *const *,const unsigned char *,size_t,int,TableProcess *);
 ]]
 local native=ffi.load(config.native)
@@ -159,17 +163,10 @@ local function write_markdown(t)
     return table.concat(out)
 end
 local function visual(s,ansi,spec)
-    local out={}; local i=1
-    while i<=#s do local c=s:sub(i,i); i=i+1
-        if c=='\27' then
-            if not ansi or s:sub(i,i)~='[' then fail('unsupported terminal escape') end; i=i+1; local count=0
-            while s:sub(i,i)~='m' do
-                if count>=128 or not s:sub(i,i):match('^[%d;]$') then fail('unsupported terminal escape') end
-                count=count+1; i=i+1
-            end; i=i+1
-        else out[#out+1]=c end
-    end
-    s=table.concat(out); if s=='' then return {rows={},header=false} end
+    local events
+    s,events=ansi_color.scan(s,ansi)
+    if s=='' then return {rows={},header=false} end
+    local starts={1}; for index in s:gmatch('\n()') do starts[#starts+1]=index end
     local ls=lines(s); if #ls<3 then fail('incomplete visual table') end
     local glyphs
     if spec then
@@ -195,45 +192,59 @@ local function visual(s,ansi,spec)
     local function same(a,b) if #a~=#b then return false end; for j,v in ipairs(a) do if v~=b[j] then return false end end; return true end
     local widths=border(ls[1],1); if not same(widths,border(ls[#ls],7)) then fail('bottom border width mismatch') end
     local rows,header,divider={},false,false; local v=glyphs[11]
+    local cell_meta,mixed={},false
     for j=2,#ls-1 do local line=ls[j]
         if line:sub(1,#v)==v then
             if #line<2*#v or line:sub(-#v)~=v then fail('invalid table row boundary') end
             local fields=split(line:sub(#v+1,-#v-1),v); if #fields~=#widths then fail('ambiguous vertical delimiter in table row') end
+            local row_style, offset = {}, starts[j]+#v
             for k,f in ipairs(fields) do
                 for _,c in ipairs(chars(f)) do if native.table_safe(c[2])==0 then fail('control or unsafe format character in visual cell') end end
                 if tonumber(native.table_width(f,#f))~=widths[k] or f:sub(1,1)~=' ' or f:sub(-1)~=' ' then fail('table row does not match border widths') end
+                if #events > 0 then
+                    local meta,varies = ansi_color.cell(events,f,offset)
+                    if next(meta) then row_style[k]=meta end
+                    mixed=mixed or varies
+                end
+                offset=offset+#f+#v
                 fields[k]=trim(f,true)
             end
             rows[#rows+1]=fields
+            if next(row_style) then cell_meta[#rows]=row_style end
         else
             if divider or #rows~=1 or not same(widths,border(line,4)) then fail('ambiguous or misplaced table separator') end
             header=true; divider=true
         end
     end
     if #rows==0 then fail('visual table has no rows') end
-    return validate({rows=rows,header=header})
+    return validate({rows=rows,header=header,cell_meta=cell_meta,mixed=mixed})
 end
 local function parse(format,s,header,glyphs)
-    if format=='ir' then return ir_decode(s) end
+    if format=='ir' then
+        if s:sub(1,3)=='\28T2' then return validate(styled.decode(s,function(value) return pcall(chars,value) end)) end
+        return ir_decode(s)
+    end
     if format=='ndjson' then if not pcall(chars,s) then fail('invalid NDJSON') end; return validate(json_lines.parse(s,header)) end
     chars(s)
+    if format=='html' then return html.parse(s) end
     if format=='csv' or format=='tsv' then return delimited(s,format=='csv',header) end
     if format=='markdown' then return markdown(s) end
     return visual(s,format=='ansi',glyphs)
 end
-local formats={csv=true,tsv=true,markdown=true,ir=true,ascii=true,ansi=true,ndjson=true}
+local formats={csv=true,tsv=true,markdown=true,ir=true,ascii=true,ansi=true,ndjson=true,html=true}
 local function detect(s,glyphs)
-    if s:sub(1,3)=='\28T1' then ir_decode(s); return 'ir' end
+    if s:sub(1,3)=='\28T1' or s:sub(1,3)=='\28T2' then parse('ir',s,false); return 'ir' end
     chars(s); local candidates={}
     if s~='' and pcall(function() return validate(json_lines.parse(s,false)) end) then return 'ndjson' end
+    if html.recognizes(s) then html.parse(s); return 'html' end
     if pcall(markdown,s) then candidates[#candidates+1]='markdown' end
     if s~='' then if pcall(visual,s,false,glyphs) then candidates[#candidates+1]='ascii' elseif pcall(visual,s,true,glyphs) then candidates[#candidates+1]='ansi' end end
     for _,f in ipairs({'csv','tsv'}) do local ok,t=pcall(delimited,s,f=='csv',false); if ok and t.rows[1] and #t.rows[1]>1 then candidates[#candidates+1]=f end end
     if #candidates==0 then fail('cannot detect input format; specify --from (empty or single-column input needs an explicit format)') end
-    if #candidates>1 then fail('ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, or ndjson') end
+    if #candidates>1 then fail('ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, ndjson, or html') end
     return candidates[1]
 end
-local help="Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl] --to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator.\nNDJSON output: --ndjson or --jsonl, [--keys|--arrays], [--coerce-empty-to-null].\nNDJSON arrays use --header (default) or --no-header on input; --arrays includes available headers.\n"
+local help="Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl|html] --to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl|html [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator.\nNDJSON output: --ndjson or --jsonl, [--keys|--arrays], [--coerce-empty-to-null].\nNDJSON arrays use --header (default) or --no-header on input; --arrays includes available headers.\n"
 local function output(stream,s) if native.table_write(stream,s,#s)~=0 then fail('output write failed') end end
 local function input() local b=ffi.new('TableBytes[1]'); if native.table_read(b)~=0 then fail('input read failed') end; local s=ffi.string(b[0].data,b[0].len); native.table_free(b[0].data); return s end
 local function renderer()
@@ -255,7 +266,9 @@ end
 local function run()
     local from,to,glyphs; local header,header_explicit,allow,color=true,false,false,false; local opts={}; local i=1
     local json_keys,json_arrays,empty_null,json_warning=false,false,false,false
-    local function auto_color() return native.table_tty()~=0 and not os.getenv('NO_COLOR') and os.getenv('TERM')~='dumb' end
+    local color_choice, plain
+    local function color_allowed() return not os.getenv('NO_COLOR') and os.getenv('TERM')~='dumb' end
+    local function auto_color() return native.table_tty()~=0 and color_allowed() end
     while i<=#arg do
         local a=arg[i]; i=i+1; local key,value=a:match('^([^=]+)=(.*)$'); key=key or a
         local function val() if value~=nil then return value end; local v=arg[i]; if not v then fail(key..' requires a value') end; i=i+1; return v end
@@ -269,19 +282,19 @@ local function run()
         elseif key=='--no-header' and value==nil then header=false; header_explicit=true
         elseif key=='--about' and value==nil then output(1,ffi.string(native.table_about())..'\n'); return
         elseif (key=='--help' or key=='-h') and value==nil then output(1,help); return
-        elseif key=='--plain' and value==nil then opts[#opts+1]=key
+        elseif key=='--plain' and value==nil then opts[#opts+1]=key; plain=true
         elseif key=='--widths' or key=='--align' or key=='--overflow' or key=='--terminal-width' or key=='--color' or key=='--decimal-separator' then
-            local v=val(); if key=='--color' then color=true; if v=='auto' then v=auto_color() and 'always' or 'never' end end; opts[#opts+1]=key; opts[#opts+1]=v
+            local v=val(); if key=='--color' then color=true; color_choice=v; if v=='auto' then v=auto_color() and 'always' or 'never' end end; opts[#opts+1]=key; opts[#opts+1]=v
         else fail('unknown option: '..a) end
     end
     if json_warning then output(2,'table: --json emits NDJSON/JSONL, not a single JSON document; use --jsonl or --ndjson\n') end
     if to=='jsonl' then to='ndjson' end; if from=='jsonl' then from='ndjson' end
-    if not to then fail('--to is required') end; if not formats[to] then fail('output formats: csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl') end
+    if not to then fail('--to is required') end; if not formats[to] then fail('output formats: csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl, html') end
     if json_keys and json_arrays then fail('--keys and --arrays cannot be used together') end
     if to~='ndjson' and (json_keys or json_arrays or empty_null) then fail('--keys, --arrays and --coerce-empty-to-null require NDJSON output') end
     local auto=not from or from=='auto'; local s
     if auto then s=input(); from=detect(s,glyphs) end
-    if not formats[from] then fail('input formats: auto, csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl') end
+    if not formats[from] then fail('input formats: auto, csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl, html') end
     if header_explicit and from~='csv' and from~='tsv' and from~='ndjson' then fail('--header and --no-header apply only to CSV, TSV or NDJSON array input') end
     local vis=to=='ascii' or to=='ansi'; local vin=from=='ascii' or from=='ansi'
     if vin and not allow then fail('visual input is lossy; pass --allow-lossy to accept padding removal and possible prior clipping') end
@@ -294,10 +307,29 @@ local function run()
     end
     if from=='tsv' and vis and not auto then output(2,'table: visual output may clip, pad, or sanitize cell contents\n'); render(nil,true,to=='ascii',header,opts); return end
     s=s or input(); local t=parse(from,s,header,glyphs); local result
-    if to=='ir' then result=ir_encode(t) elseif to=='markdown' then result=write_markdown(t)
+    local has_colors=styled.has_colors(t)
+    local preserved=to=='ir' or to=='html'
+    if to=='ir' then result=styled.encode(t,ir_encode)
+    elseif to=='html' then result=html.write(t)
+    elseif to=='markdown' then result=write_markdown(t)
     elseif to=='ndjson' then result=json_lines.write(t,json_keys and 'keys' or json_arrays and 'arrays' or 'auto',empty_null)
     elseif to=='csv' or to=='tsv' then result=write_delimited(t,to=='csv')
-    else output(2,'table: visual output may clip, pad, or sanitize cell contents\n'); result=render(write_delimited(t,false,true),false,to=='ascii',t.header,opts) end
+    else
+        output(2,'table: visual output may clip, pad, or sanitize cell contents\n')
+        local paint=has_colors and to=='ansi' and not plain and (color_choice=='always' or ((not color or color_choice=='auto') and color_allowed()))
+        if paint then opts[#opts+1]='--color'; opts[#opts+1]='never' end
+        result=render(write_delimited(t,false,true),false,to=='ascii',t.header,opts)
+        if paint then
+            local painted=ansi_color.paint(t,result,function(value,index,width)
+                local offset=index-1
+                local bytes=ffi.cast('const unsigned char *',value)
+                return tonumber(native.table_width_prefix(bytes+offset,#value-offset,width))
+            end)
+            if painted then result,preserved=painted,true end
+        end
+    end
+    if has_colors and not preserved then output(2,'table: color data was discarded\n') end
+    if t.mixed then output(2,'table: mixed ANSI cell colors were approximated using the first visible color\n') end
     output(1,result)
 end
 local ok,err=pcall(run)

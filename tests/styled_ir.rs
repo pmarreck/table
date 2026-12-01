@@ -31,7 +31,7 @@ fn preserves_unknown_scope_metadata_and_escapes() {
 #[test]
 fn rejects_invalid_metadata_with_its_location() {
     let invalid: &[(&[u8], &str)] = &[
-        (b"\x1cT2\x1b[c\x1fzz0\x1b]\x1c", "table: invalid foreground color"),
+        (b"\x1cT2\x1b[c\x1fzz0\x1b]\x1c", "file: invalid foreground color"),
         (b"\x1cT2\x1dB\x1e\x1b[bgc\x1fabcd\x1b]\x1fA\x1c", "row 1: invalid background color"),
         (b"\x1cT2\x1dB\x1e\x1fA\x1f\x1b[c\x1f\x1b]\x1c", "row 1, cell 2: invalid foreground color"),
         (b"\x1cT2\x1b[c\x1fabc\x1ec\x1f000\x1b]\x1c", "duplicate IR metadata key"),

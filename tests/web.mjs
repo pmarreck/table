@@ -58,12 +58,14 @@ try {
     }
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
-    const formats = ["csv", "tsv", "markdown", "ascii", "ansi", "ir", "ndjson"];
+    const formats = ["csv", "tsv", "markdown", "ascii", "ansi", "ir", "ndjson", "html"];
     const csv = 'name,value\n界,é\n"A, B",12\n';
     function native(input, from, to) {
         return execFileSync(cli, ["--from", from, "--to", to, ...(["ascii", "ansi"].includes(from) ? ["--allow-lossy"] : []), ...(["ascii", "ansi"].includes(to) ? ["--terminal-width", "80", "--color", "never"] : [])], { input, stdio: ["pipe", "pipe", "pipe"] });
     }
     await ready();
+    assert.deepEqual(await page.locator("#output-format option").evaluateAll(nodes => nodes.map(node => node.value).sort()), [...formats].sort());
+    assert.deepEqual(await page.locator("#source-format option").evaluateAll(nodes => nodes.map(node => node.value).sort()), ["auto", ...formats].sort());
     await converted();
     assert((await output.inputValue()).includes("| Name"));
     await page.screenshot({ path: resolve(evidence, "desktop.png"), fullPage: true });
@@ -83,6 +85,54 @@ try {
             cases++;
         }
     }
+    // HTML stays inert textarea content while carrying both color channels.
+    const coloredHtml = '<table style="color:#f80;background-color:#123"><tr><th>h</th></tr><tr><td>&lt;img src=x onerror=alert(1)&gt;&amp;copy;</td></tr></table>';
+    await page.locator("#source-format").selectOption("auto");
+    await input.fill(coloredHtml);
+    await page.waitForFunction(() => document.querySelector(".fingerprint").textContent.toLowerCase().startsWith("html"));
+    await page.locator("#output-format").selectOption("html");
+    await converted();
+    const htmlRaw = await copied();
+    assert.deepEqual(encoder.encode(htmlRaw), new Uint8Array(native(coloredHtml, "html", "html")));
+    assert((await output.inputValue()).includes("<table"));
+    assert.equal(await page.locator("img").count(), 0, "HTML output must remain inert");
+    const htmlDownloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download result" }).click();
+    const htmlDownload = await htmlDownloadPromise;
+    assert.equal(htmlDownload.suggestedFilename(), "table.html");
+    assert.deepEqual(new Uint8Array(readFileSync(await htmlDownload.path())), encoder.encode(htmlRaw));
+    assert(!(await page.locator("#result-warnings").isVisible()));
+    await page.locator("#output-format").selectOption("csv");
+    await converted();
+    assert.equal(await copied(), 'h\n<img src=x onerror=alert(1)>&copy;\n');
+    assert.match(await page.locator("#result-warnings").innerText(), /color.*discard/i);
+    assert(!(await page.getByRole("alert").count()), "loss warnings must preserve a successful result");
+    await page.locator("#output-format").selectOption("ir");
+    await converted();
+    assert((await copied()).startsWith("\x1cT2"));
+    assert(!(await output.inputValue()).includes("\x1b"), "T2 metadata controls need a visible representation");
+    assert(!(await page.locator("#result-warnings").isVisible()), "previous color-loss warning must clear");
+    await page.screenshot({ path: resolve(evidence, "html-colors.png"), fullPage: true });
+    // Both warning bits survive transport together and do not disable copying.
+    await page.locator("#source-format").selectOption("ansi");
+    await page.getByRole("checkbox", { name: "Accept possible loss" }).check();
+    await input.fill('+----+\n| \x1b[31mA\x1b[32mB\x1b[0m |\n+----+\n');
+    await converted();
+    assert.match(await page.locator("#result-warnings").innerText(), /mixed|different|first visible/i);
+    assert.doesNotMatch(await page.locator("#result-warnings").innerText(), /discard/i);
+    await page.locator("#output-format").selectOption("csv");
+    await converted();
+    assert.equal(await copied(), "AB\n");
+    const bothWarnings = await page.locator("#result-warnings").innerText();
+    assert.match(bothWarnings, /mixed|different|first visible/i);
+    assert.match(bothWarnings, /color.*discard/i);
+    // A scoped HTML rejection replaces any previous output and warning state.
+    await page.locator("#source-format").selectOption("html");
+    await input.fill('<table><tr><td style="color:#xyz">A</td></tr></table>');
+    await page.getByRole("alert").waitFor();
+    assert.match(await page.getByRole("alert").innerText(), /color/i);
+    assert(await page.locator(".copy").isDisabled());
+    assert(!(await page.locator("#result-warnings").isVisible()));
     // JSON Lines controls exercise the same raw WASM output as the CLI.
     await page.locator("#source-format").selectOption("csv");
     await input.fill('name,n,empty\nAlice,2,\n');
@@ -197,11 +247,17 @@ try {
     assert((await mobilePage.locator("#result-output").inputValue()).startsWith('["Name","Team","Score"]\n'));
     assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile JSON controls overflow horizontally");
     await mobilePage.screenshot({ path: resolve(evidence, "mobile-ndjson.png"), fullPage: true });
+    await mobilePage.locator("#output-format").selectOption("html");
+    await mobilePage.locator(".convert").click();
+    await mobilePage.waitForFunction(() => !document.querySelector(".copy").disabled);
+    assert((await mobilePage.locator("#result-output").inputValue()).includes("<table"));
+    assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile HTML output overflows horizontally");
+    await mobilePage.screenshot({ path: resolve(evidence, "mobile-html.png"), fullPage: true });
     assert.equal(await mobilePage.locator(".github-link").getAttribute("href"), "https://github.com/pmarreck/table");
     await mobile.close();
     await context.close();
     assert.deepEqual(failures, []);
-    console.log(`Elm browser conformance: ${cases} conversion routes, fingerprinting, controls, raw IR copy/download, stale output, clipboard refusal, inert HTML, local-only requests and mobile layout passed`);
+    console.log(`Elm browser conformance: ${cases} conversion routes, fingerprinting, controls, raw IR/HTML copy/download, color warnings, stale output, clipboard refusal, inert HTML, local-only requests and mobile layout passed`);
 } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

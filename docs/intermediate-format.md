@@ -1,8 +1,10 @@
-# Table intermediate representation, version 1
+# Table intermediate representation
 
 This is a byte format for exactly one table, not terminal output. Its fields are
 valid UTF-8 strings and may contain any Unicode scalar value, including NUL,
-newlines, ESC and FS/GS/RS/US. Offsets below are byte values in hexadecimal.
+newlines, ESC and FS/GS/RS/US. The marker definitions below are byte values in hexadecimal.
+
+## T1
 
 ```
 document = FS "T1" [ GS row ] *row FS
@@ -36,8 +38,51 @@ same bytes. The tests include fixed wire vectors, every ASCII scalar, malformed
 escapes and structural markers; they are examples supporting this argument,
 not an exhaustive proof of every possible input length.
 
-The intermediate form preserves cell contents, header presence, row order, and
-column count. It does not encode source dialect, alignment, formatting, color or
-styling. Rendered tables may be clipped, padded or sanitized, and are not
-assumed reversible. Input formats unable to represent a given cell must reject
-it or document an explicit lossy mode; they must not silently drop bytes.
+T1 preserves cell contents, header presence, row order and column count. It carries no metadata.
+
+## T2
+
+T2 adds metadata to four scopes. A block immediately follows the scope's
+opener, with the file block following the fixed `FS T2` signature.
+
+```text
+document = FS "T2" [metadata] [header] *body FS
+header   = GS [metadata] "H" row
+body     = GS [metadata] "B" 1*row
+row      = RS [metadata] 1*cell
+cell     = US [metadata] field
+metadata = ESC "[" [pair *(RS pair)] ESC "]"
+pair     = key US value
+```
+
+`value` and `field` share the T1 UTF-8 and literal escape rules. `key` starts
+with an ASCII lowercase letter and may continue with lowercase letters,
+digits, dots, hyphens and underscores. A scope may contain a key only once.
+The optional header group comes first and holds exactly one row. Each body
+group starts a fresh group scope. All rows still have the same field count.
+
+`c` is foreground color and `bgc` is background color. They accept three or
+six hex digits, with no `#`. Three digits expand by duplication. Each key
+inherits independently from the nearest containing scope when omitted. IR
+round trips retain unknown metadata keys and their UTF-8 values, including
+escaped literal separators.
+
+This example uses names for the raw separators. Line breaks and spaces separate tokens.
+
+```text
+FS T2 ESC [ bgc US 333 ESC ]
+GS B
+  RS ESC [ c US 0f0 ESC ]
+    US ESC [ c US f80 ESC ] Alice
+    US Bob
+FS
+```
+
+Both cells inherit the gray background. Alice gets the foreground defined on
+her cell and Bob gets the row's green foreground. Writers sort keys and emit
+six lowercase hex digits. Tables with no metadata use T1, including when the
+input used T2 without metadata.
+
+Rendered tables may be clipped, padded or sanitized. HTML and ANSI output
+can represent colors within their respective limitations. Conversions that
+discard colors report the loss separately from the output bytes.

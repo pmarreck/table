@@ -11,6 +11,7 @@ type Format
     | Ansi
     | Ir
     | Ndjson
+    | Html
 
 
 type Setting
@@ -36,11 +37,11 @@ type alias Column =
 
 
 type alias Reply =
-    { kind : String, token : Int, ok : Bool, source : String, rows : Int, columns : Int, display : String, error : String, bytes : Int }
+    { kind : String, token : Int, ok : Bool, source : String, rows : Int, columns : Int, display : String, error : String, warning : String, bytes : Int }
 
 
 type alias ConversionResult =
-    { display : String, bytes : Int }
+    { display : String, bytes : Int, warning : String }
 
 
 type alias Model =
@@ -103,6 +104,7 @@ names =
     , ( Ansi, "ansi", "ANSI table" )
     , ( Ir, "ir", "IR" )
     , ( Ndjson, "ndjson", "NDJSON/JSONL" )
+    , ( Html, "html", "HTML table" )
     ]
 
 
@@ -129,6 +131,9 @@ formatName format =
 
         Ndjson ->
             "ndjson"
+
+        Html ->
+            "html"
 
 
 formatLabel : Format -> String

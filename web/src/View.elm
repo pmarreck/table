@@ -150,6 +150,16 @@ view model =
 
                   else
                     H.text ""
+                , case Maybe.map .warning model.result of
+                    Just warning ->
+                        if String.isEmpty warning then
+                            H.text ""
+
+                        else
+                            H.div [ A.id "result-warnings", A.class "ir-notice", A.attribute "role" "status" ] [ H.text warning ]
+
+                    Nothing ->
+                        H.text ""
                 , if model.destination == Ir then
                     H.aside [ A.class "ir-notice" ]
                         [ H.strong [] [ H.text "Printable view, original bytes." ]
@@ -241,8 +251,8 @@ optionsView model =
                     , select "alignment" "Default alignment" model.alignment alignChoices (SetSetting Alignment) False
                     , select "clipping" "Clipping" model.overflow overflowChoices (SetSetting Overflow) False
                     , select "decimal" "Decimal separator" model.decimal [ ( ".", "Period (1.25)" ), ( ",", "Comma (1,25)" ), ( "٫", "Arabic (1٫25)" ) ] (SetSetting Decimal) False
-                    , select "color" "Header color" model.color [ ( "auto", "Auto" ), ( "always", "Always" ), ( "never", "Never" ) ] (SetSetting Color) False
-                    , H.div [ A.class "plain-option" ] [ check "Minimal layout (no borders)" model.plain Plain, H.small [] [ H.text "Auto color exports unstyled text in the browser." ] ]
+                    , select "color" "ANSI color" model.color [ ( "auto", "Auto" ), ( "always", "Always" ), ( "never", "Never" ) ] (SetSetting Color) False
+                    , H.div [ A.class "plain-option" ] [ check "Minimal layout (no borders)" model.plain Plain, H.small [] [ H.text "Auto preserves existing colors in ANSI output. Always also styles a header when the input has no colors." ] ]
                     ]
 
               else

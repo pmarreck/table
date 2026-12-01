@@ -2,7 +2,11 @@ app [main!] {
 	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst",
 	unicode: "https://github.com/roc-lang/unicode/releases/download/4.2.0/4W8SHzvwet9hH9qZewJ1J1CVQoH7YKA6zyijWFTB3y1w.tar.zst",
 }
+import AnsiOutput
+import Html
 import Model
+import Styled
+import StyledIr
 import BuildInfo
 import pf.Console
 import pf.Cmd
@@ -40,11 +44,13 @@ main! = |native_args| {
 	}
 }
 
-help = "Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl] --to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator.\nNDJSON output: --ndjson or --jsonl, [--keys|--arrays], [--coerce-empty-to-null].\nNDJSON arrays use --header (default) or --no-header on input; --arrays includes available headers.\n"
+help = "Usage: table [--from auto|csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl|html] --to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl|html [--header|--no-header]\nInput format is detected when --from is omitted. Ambiguous input requires --from.\nAutodetection buffers stdin; explicit --from tsv retains fixed-width visual streaming.\nVisual output: --widths, --align, --overflow, --terminal-width, --color, --plain, --decimal-separator.\nNDJSON output: --ndjson or --jsonl, [--keys|--arrays], [--coerce-empty-to-null].\nNDJSON arrays use --header (default) or --no-header on input; --arrays includes available headers.\n"
 
-formats = ["csv", "tsv", "markdown", "ir", "ascii", "ansi", "ndjson"]
+formats = ["csv", "tsv", "markdown", "ir", "ascii", "ansi", "ndjson", "html"]
 
-auto_color! = || Console.width!() > 0 and Env.var_str!("NO_COLOR").is_err() and (Env.var_str!("TERM") ?? "") != "dumb"
+color_allowed! = || Env.var_str!("NO_COLOR").is_err() and (Env.var_str!("TERM") ?? "") != "dumb"
+
+auto_color! = || Console.width!() > 0 and color_allowed!()
 
 run! = |args| {
 	var $from = "auto"
@@ -55,6 +61,7 @@ run! = |args| {
 	var $allow = False
 	var $glyphs = []
 	var $color = False
+	var $color_value = ""
 	var $opts = []
 	var $json_keys = False
 	var $json_arrays = False
@@ -97,6 +104,7 @@ run! = |args| {
 						v = if key == "--color" and value == "auto" (if auto_color!() "always" else "never") else value
 						if key == "--color" {
 							$color = True
+							$color_value = value
 						}
 						$opts = $opts.append(key).append(v)
 					}
@@ -128,7 +136,7 @@ run! = |args| {
 		return Err(Invalid("--to is required"))
 	}
 	if !formats.contains($to) {
-		return Err(Invalid("output formats: csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl"))
+		return Err(Invalid("output formats: csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl, html"))
 	}
 	if $json_keys and $json_arrays { return Err(Invalid("--keys and --arrays cannot be used together")) }
 	if $to != "ndjson" and ($json_keys or $json_arrays or $empty_null) { return Err(Invalid("--keys, --arrays and --coerce-empty-to-null require NDJSON output")) }
@@ -139,7 +147,7 @@ run! = |args| {
 		$from = Model.detect($input, $glyphs)?
 	}
 	if !formats.contains($from) {
-		return Err(Invalid("input formats: auto, csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl"))
+		return Err(Invalid("input formats: auto, csv, tsv, markdown, ir, ascii, ansi, ndjson, jsonl, html"))
 	}
 	if $header_explicit and $from != "csv" and $from != "tsv" and $from != "ndjson" {
 		return Err(Invalid("--header and --no-header apply only to CSV, TSV or NDJSON array input"))
@@ -173,12 +181,37 @@ run! = |args| {
 	if !auto {
 		$input = Stdin.read_to_end!()?
 	}
-	table = Model.parse($from, $input, $header, $glyphs)?
-	output = if vis {
+	value = Model.parse_styled($from, $input, $header, $glyphs)?
+	table = Model.from_styled(value)
+	has_colors = Styled.has_colors(value)
+	color_enabled = if !$color or $color_value == "auto" color_allowed!() else $color_value == "always"
+	paint = has_colors and $to == "ansi" and !$opts.contains("--plain") and color_enabled
+	result = if vis {
 		Stderr.line!("table: visual output may clip, pad, or sanitize cell contents")?
-		render!(Model.render_input(table)?.to_utf8(), False, $to == "ascii", Model.has_header(table), $opts)?
-	} else if $to == "ndjson" Model.write_json(table, if $json_keys "keys" else if $json_arrays "arrays" else "auto", $empty_null)? else Model.write(table, $to)?
-	Stdout.write_bytes!(output)
+		options = if paint $opts.concat(["--color", "never"]) else $opts
+		rendered = render!(Model.render_input(table)?.to_utf8(), False, $to == "ascii", Model.has_header(table), options)?
+		if paint {
+			match AnsiOutput.paint(value, rendered) {
+				Ok(colored) => { output: colored, preserved: True }
+				Err(_) => { output: rendered, preserved: False }
+			}
+		} else { output: rendered, preserved: False }
+	} else {
+		bytes = match $to {
+			"ndjson" => Model.write_json(table, if $json_keys "keys" else if $json_arrays "arrays" else "auto", $empty_null)?
+			"ir" => StyledIr.encode(value)?
+			"html" => Html.write(value)?
+			_ => Model.write(table, $to)?
+		}
+		{ output: bytes, preserved: $to == "html" or $to == "ir" }
+	}
+	if has_colors and !result.preserved {
+		Stderr.line!("table: color data was discarded")?
+	}
+	if Styled.mixed(value) {
+		Stderr.line!("table: mixed ANSI cell colors were approximated using the first visible color")?
+	}
+	Stdout.write_bytes!(result.output)
 }
 
 env_columns = |text| {

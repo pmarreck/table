@@ -224,7 +224,7 @@ update msg model =
                             , error = reply.error
                             , result =
                                 if reply.ok then
-                                    Just { display = reply.display, bytes = reply.bytes }
+                                    Just { display = reply.display, bytes = reply.bytes, warning = reply.warning }
 
                                 else
                                     Nothing

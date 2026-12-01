@@ -1,4 +1,6 @@
 use crate::Table;
+use crate::ansi_color::Scanned;
+use crate::style::{Colors, Metadata, StyledTable};
 use utf8proc_sys::{utf8proc_category, utf8proc_charwidth, utf8proc_grapheme_break_stateful};
 
 #[derive(Clone, Copy)]
@@ -20,24 +22,6 @@ fn custom(spec: &str) -> Result<Glyphs, &'static str> {
     Ok(glyphs)
 }
 
-fn strip_sgr(input: &str, ansi: bool) -> Result<String, &'static str> {
-    let mut out = String::new();
-    let mut chars = input.chars();
-    while let Some(c) = chars.next() {
-        if c != '\x1b' { out.push(c); continue; }
-        if !ansi || chars.next() != Some('[') { return Err("unsupported terminal escape"); }
-        let mut count = 0;
-        loop {
-            match chars.next() {
-                Some('m') => break,
-                Some(c) if (c.is_ascii_digit() || c == ';') && count < 128 => count += 1,
-                _ => return Err("unsupported terminal escape"),
-            }
-        }
-    }
-    Ok(out)
-}
-
 fn border(line: &str, edges: [char; 3], horizontal: char) -> Result<Vec<usize>, &'static str> {
     let mut c = line.chars().peekable();
     if c.next() != Some(edges[0]) { return Err("invalid table border"); }
@@ -54,7 +38,7 @@ fn border(line: &str, edges: [char; 3], horizontal: char) -> Result<Vec<usize>, 
     Ok(widths)
 }
 
-fn data_row(line: &str, widths: &[usize], vertical: char) -> Result<Vec<String>, &'static str> {
+fn data_row<'a>(line: &'a str, widths: &[usize], vertical: char) -> Result<Vec<&'a str>, &'static str> {
     let line = line.strip_prefix(vertical).and_then(|s| s.strip_suffix(vertical)).ok_or("invalid table row boundary")?;
     let fields: Vec<&str> = line.split(vertical).collect();
     if fields.len() != widths.len() { return Err("ambiguous vertical delimiter in table row"); }
@@ -62,7 +46,7 @@ fn data_row(line: &str, widths: &[usize], vertical: char) -> Result<Vec<String>,
     for (field, width) in fields.into_iter().zip(widths) {
         if field.chars().any(unsafe_control) { return Err("control or unsafe format character in visual cell"); }
         if display_width(field) != *width || !field.starts_with(' ') || !field.ends_with(' ') { return Err("table row does not match border widths"); }
-        result.push(field.trim_matches(' ').to_owned());
+        result.push(field);
     }
     Ok(result)
 }
@@ -76,13 +60,20 @@ fn unsafe_control(ch: char) -> bool {
 }
 
 fn display_width(input: &str) -> usize {
-    let (mut total, mut previous, mut state, mut cells) = (0, 0, 0, 0);
+    let mut total = 0;
+    visit_clusters(input, |_, width| total += width);
+    total
+}
+
+pub(crate) fn visit_clusters<'a>(input: &'a str, mut visit: impl FnMut(&'a str, usize)) {
+    let (mut start, mut previous, mut state, mut cells) = (0, 0, 0, 0);
     for (offset, ch) in input.char_indices() {
         let cp = ch as i32;
         // Scalars are valid and the break state belongs to this ordered scan.
         unsafe {
             if offset > 0 && utf8proc_grapheme_break_stateful(previous, cp, &mut state) {
-                total += cells;
+                visit(&input[start..offset], cells);
+                start = offset;
                 cells = 0;
             }
             let category = utf8proc_category(cp).0;
@@ -92,13 +83,23 @@ fn display_width(input: &str) -> usize {
         }
         previous = cp;
     }
-    total + cells
+    if !input.is_empty() { visit(&input[start..], cells); }
 }
 
 pub fn parse(input: &str, ansi: bool, glyph_spec: Option<&str>) -> Result<Table, &'static str> {
-    let input = strip_sgr(input, ansi)?;
-    if input.is_empty() { return Ok(Table { header: None, rows: vec![] }); }
-    let lines: Vec<&str> = input.split_terminator('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)).collect();
+    parse_boxed(input, ansi, glyph_spec, false).map(|(styled, _)| styled.text)
+}
+
+/// The boolean reports cells whose visible content has more than one color.
+pub fn parse_styled(input: &str, glyph_spec: Option<&str>) -> Result<(StyledTable, bool), &'static str> {
+    parse_boxed(input, true, glyph_spec, true)
+}
+
+fn parse_boxed(input: &str, ansi: bool, glyph_spec: Option<&str>, record_colors: bool) -> Result<(StyledTable, bool), &'static str> {
+    let scan = Scanned::scan(input, ansi)?;
+    let mut styled = StyledTable::from(Table { header: None, rows: vec![] });
+    if scan.text.is_empty() { return Ok((styled, false)); }
+    let lines: Vec<&str> = scan.text.split_terminator('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)).collect();
     if lines.len() < 3 { return Err("incomplete visual table"); }
     let glyphs = match glyph_spec {
         Some(spec) => custom(spec)?,
@@ -108,20 +109,29 @@ pub fn parse(input: &str, ansi: bool, glyph_spec: Option<&str>) -> Result<Table,
     };
     let widths = border(lines[0], glyphs.top, glyphs.horizontal)?;
     if border(lines[lines.len() - 1], glyphs.bottom, glyphs.horizontal)? != widths { return Err("bottom border width mismatch"); }
-    let mut rows = Vec::new();
-    let mut header = None;
     let mut divider = false;
+    let mut mixed = false;
     for line in &lines[1..lines.len() - 1] {
         if line.starts_with(glyphs.vertical) {
-            rows.push(data_row(line, &widths, glyphs.vertical)?);
+            let fields = data_row(line, &widths, glyphs.vertical)?;
+            if record_colors {
+                let row = styled.text.rows.len() + usize::from(divider);
+                for (column, field) in fields.iter().enumerate() {
+                    let (colors, has_mixed) = scan.cell_style(field);
+                    mixed |= has_mixed;
+                    if colors != Colors::default() {
+                        styled.cells.insert((row, column), Metadata { colors, ..Metadata::default() });
+                    }
+                }
+            }
+            styled.text.rows.push(fields.into_iter().map(|field| field.trim_matches(' ').to_owned()).collect());
         } else {
-            if divider || rows.len() != 1 || border(line, glyphs.middle, glyphs.horizontal)? != widths { return Err("ambiguous or misplaced table separator"); }
-            header = Some(rows.remove(0));
+            if divider || styled.text.rows.len() != 1 || border(line, glyphs.middle, glyphs.horizontal)? != widths { return Err("ambiguous or misplaced table separator"); }
+            styled.text.header = Some(styled.text.rows.remove(0));
             divider = true;
         }
     }
-    if header.is_none() && rows.is_empty() { return Err("visual table has no rows"); }
-    let table = Table { header, rows };
-    table.validate()?;
-    Ok(table)
+    if styled.text.header.is_none() && styled.text.rows.is_empty() { return Err("visual table has no rows"); }
+    styled.text.validate()?;
+    Ok((styled, mixed))
 }

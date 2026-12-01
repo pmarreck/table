@@ -23,9 +23,15 @@ convert), source ID, destination ID, flags, terminal width, decimal index,
 alignment index, overflow index, override count, glyph byte length and input
 byte length. Overrides are four u32 words (column index, width, alignment,
 overflow), followed by UTF-8 custom glyphs and input bytes. IDs 1–6 are CSV,
-TSV, Markdown, ASCII, ANSI and IR; source 0 requests fingerprinting. Flags are
-header=1, accept visual loss=2, plain=4 and color=8. Per-column alignment and
-overflow use UINT32_MAX to inherit the default. Other fields are validated.
+TSV, Markdown, ASCII, ANSI and IR. IDs 7 and 8 are NDJSON and HTML. Source 0
+requests fingerprinting. Flags are header=1, accept visual loss=2, plain=4,
+force ANSI color=8, NDJSON keys=16, NDJSON arrays=32, coerce empty strings
+to null=64 and disable ANSI color=128. Per-column alignment and overflow
+use UINT32_MAX to inherit the default. Other fields are validated.
+
+After conversion, `table_warnings()` returns a bitmask. Bit value 1 indicates
+discarded colors and bit value 2 indicates approximated mixed ANSI cell colors.
+The flags reset on every request and accompany successful output.
 
 The browser copies result bytes before another request can overwrite them.
 Printable IR is a separate presentation; clipboard and downloads use raw data.

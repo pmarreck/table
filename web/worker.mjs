@@ -2,7 +2,7 @@ import { createEngine } from "./engine.mjs";
 import PrintableBinary from "./printable-binary.mjs";
 import { visibleOutput, irLegend } from "./presentation.mjs";
 
-const reply = (kind, token, values = {}) => ({ kind, token, ok: false, source: "auto", rows: 0, columns: 0, display: "", error: "", bytes: 0, ...values });
+const reply = (kind, token, values = {}) => ({ kind, token, ok: false, source: "auto", rows: 0, columns: 0, display: "", error: "", warning: "", bytes: 0, ...values });
 let engine;
 let module;
 let printer;
@@ -35,6 +35,10 @@ self.onmessage = async ({ data }) => {
         const values = { ok: result.ok, source: result.source, rows: result.rows, columns: result.columns, error: result.error ? message(result.error) : "" };
         if (result.ok && kind === "convert") {
             values.display = visibleOutput(result.bytes, options.to, printer);
+            const warnings = [];
+            if (result.warnings & 1) warnings.push("Color data was discarded.");
+            if (result.warnings & 2) warnings.push("Cells with mixed ANSI colors use their first visible color.");
+            values.warning = warnings.join(" ");
             values.bytes = result.bytes.length;
             values.raw = result.bytes;
         }

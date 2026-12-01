@@ -1,4 +1,7 @@
 const std = @import("std");
+const styled = @import("styled_ir.zig");
+const html = @import("html.zig");
+const scan = @import("ansi_color.zig").Scanned;
 const A = std.mem.Allocator;
 pub const Row = []const []const u8;
 pub const Table = struct { rows: []const Row, header: bool };
@@ -53,10 +56,12 @@ pub const Context = struct {
     }
     pub fn detect(self: *Context, input: []const u8, glyphs: ?[]const u8) ![]const u8 {
         if (std.mem.startsWith(u8, input, "\x1cT1")) { _ = try self.decode(input); return "ir"; }
+        if (std.mem.startsWith(u8, input, styled.signature)) { _ = try styled.decode(self, input); return "ir"; }
         if (!std.unicode.utf8ValidateSlice(input)) return self.bad("input is not UTF-8");
         if (input.len > 0) {
             if (self.parse("ndjson", input, false, null)) |_| return "ndjson" else |err| { if (err == error.OutOfMemory) return err; }
         }
+        if (html.recognizes(self, input)) { _ = try html.parse(self, input); return "html"; }
         var candidates: std.ArrayList([]const u8) = .empty;
         if (self.markdown(input)) |_| { try candidates.append(self.a, "markdown"); } else |err| { if (err == error.OutOfMemory) return err; }
         if (input.len > 0) {
@@ -70,7 +75,7 @@ pub const Context = struct {
             if (self.delimited(input, eq(f, "csv"), false)) |t| { if (t.rows.len > 0 and t.rows[0].len > 1) try candidates.append(self.a, f); } else |err| { if (err == error.OutOfMemory) return err; }
         }
         if (candidates.items.len == 0) return self.bad("cannot detect input format; specify --from (empty or single-column input needs an explicit format)");
-        if (candidates.items.len > 1) return self.bad("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, or ndjson");
+        if (candidates.items.len > 1) return self.bad("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, ndjson, or html");
         return candidates.items[0];
     }
     fn field(self: *Context, fields: *std.ArrayList([]const u8), bytes: *std.ArrayList(u8)) !void {
@@ -230,16 +235,24 @@ pub const Context = struct {
         if (!eq(c[c.len - 1], edges[2]) or w != 0 or widths.items.len == 0) return self.bad("incomplete table border");
         return widths.items;
     }
-    fn visual(self: *Context, source: []const u8, ansi: bool, spec: ?[]const u8) !Table {
-        var stripped: std.ArrayList(u8) = .empty; var i: usize = 0;
-        while (i < source.len) {
-            const b = source[i]; i += 1;
-            if (b != 27) { try stripped.append(self.a, b); continue; }
-            if (!ansi or i == source.len or source[i] != '[') return self.bad("unsupported terminal escape"); i += 1; var count: usize = 0;
-            while (i < source.len and source[i] != 'm') { if (count >= 128 or !(std.ascii.isDigit(source[i]) or source[i] == ';')) return self.bad("unsupported terminal escape"); count += 1; i += 1; }
-            if (i == source.len) return self.bad("unsupported terminal escape"); i += 1;
+    pub fn parseStyled(self: *Context, format: []const u8, input: []const u8, header: bool, glyphs: ?[]const u8) !styled.StyledTable {
+        if (eq(format, "html")) return html.parse(self, input);
+        if (eq(format, "ir") and std.mem.startsWith(u8, input, styled.signature)) return styled.decode(self, input);
+        if (eq(format, "ansi")) {
+            if (!std.unicode.utf8ValidateSlice(input)) return self.bad("input is not UTF-8");
+            return self.visualWithColors(input, true, glyphs, true);
         }
-        const s = stripped.items; if (s.len == 0) return .{ .rows = &.{}, .header = false };
+        return .{ .text = try self.parse(format, input, header, glyphs) };
+    }
+
+    fn visual(self: *Context, source: []const u8, ansi: bool, spec: ?[]const u8) !Table {
+        return (try self.visualWithColors(source, ansi, spec, false)).text;
+    }
+
+    fn visualWithColors(self: *Context, source: []const u8, ansi: bool, spec: ?[]const u8, keep_colors: bool) !styled.StyledTable {
+        const stripped = try scan.scan(self, source, ansi);
+        const s = stripped.text;
+        if (s.len == 0) return .{};
         const ls = try self.lines(s); if (ls.len < 3) return self.bad("incomplete visual table");
         var g: []const []const u8 = undefined;
         if (spec) |value| {
@@ -258,24 +271,32 @@ pub const Context = struct {
         const widths = try self.border(ls[0], g[0..3], g[9]);
         if (!std.mem.eql(usize, widths, try self.border(ls[ls.len - 1], g[6..9], g[9]))) return self.bad("bottom border width mismatch");
         var rows: std.ArrayList(Row) = .empty; var header = false; var divider = false;
+        var records: std.ArrayList(styled.Record) = .empty;
+        var mixed = false;
         for (ls[1 .. ls.len - 1]) |line| {
             if (std.mem.startsWith(u8, line, g[10])) {
                 if (!std.mem.endsWith(u8, line, g[10]) or line.len < 2 * g[10].len) return self.bad("invalid table row boundary");
                 const body = line[g[10].len .. line.len - g[10].len]; var row: std.ArrayList([]const u8) = .empty; var it = std.mem.splitSequence(u8, body, g[10]);
                 while (it.next()) |field_bytes| try row.append(self.a, field_bytes);
                 if (row.items.len != widths.len) return self.bad("ambiguous vertical delimiter in table row");
+                var record: styled.Record = .{};
                 for (row.items, 0..) |f, j| {
                     if (!safe(f)) return self.bad("control or unsafe format character in visual cell");
                     if (table_width(f.ptr, f.len) != @as(i64, @intCast(widths[j])) or !std.mem.startsWith(u8, f, " ") or !std.mem.endsWith(u8, f, " ")) return self.bad("table row does not match border widths");
+                    if (keep_colors and stripped.events.len > 0) {
+                        const meta = try stripped.metadata(self.a, f, &mixed);
+                        if (meta.count() != 0) try record.cells.put(self.a, j, meta);
+                    }
                     row.items[j] = try self.trim(f, true);
                 }
                 try rows.append(self.a, row.items);
+                if (keep_colors and stripped.events.len > 0) try records.append(self.a, record);
             } else {
                 if (divider or rows.items.len != 1 or !std.mem.eql(usize, widths, try self.border(line, g[3..6], g[9]))) return self.bad("ambiguous or misplaced table separator");
                 header = true; divider = true;
             }
         }
         if (rows.items.len == 0) return self.bad("visual table has no rows");
-        return self.valid(.{ .rows = rows.items, .header = header });
+        return .{ .text = try self.valid(.{ .rows = rows.items, .header = header }), .records = records.items, .mixed_colors = mixed };
     }
 };

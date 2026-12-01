@@ -1,11 +1,15 @@
 //! Conservative format detection from complete input, independent of output.
-pub fn detect(input: &[u8], glyphs: Option<&str>) -> Result<&'static str, &'static str> {
-    if input.starts_with(b"\x1cT1") {
-        crate::decode(input)?;
+pub fn detect(input: &[u8], glyphs: Option<&str>) -> Result<&'static str, String> {
+    if crate::styled_ir::recognizes(input) {
+        crate::styled_ir::decode(input)?;
         return Ok("ir");
     }
     let text = std::str::from_utf8(input).map_err(|_| "input is not UTF-8")?;
     if !text.is_empty() && crate::ndjson::parse(text, false).is_ok() { return Ok("ndjson"); }
+    if crate::html::recognizes(text) {
+        crate::html::parse(text)?;
+        return Ok("html");
+    }
     let mut candidates = Vec::new();
     if crate::markdown::parse(text).is_ok() { candidates.push("markdown"); }
     if !text.is_empty() {
@@ -24,7 +28,7 @@ pub fn detect(input: &[u8], glyphs: Option<&str>) -> Result<&'static str, &'stat
     }
     match candidates.as_slice() {
         [format] => Ok(*format),
-        [] => Err("cannot detect input format; specify --from (empty or single-column input needs an explicit format)"),
-        _ => Err("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, or ndjson"),
+        [] => Err("cannot detect input format; specify --from (empty or single-column input needs an explicit format)".into()),
+        _ => Err("ambiguous input format; specify --from csv, tsv, markdown, ir, ascii, ansi, ndjson, or html".into()),
     }
 }

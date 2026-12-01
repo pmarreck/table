@@ -2,13 +2,13 @@
 
 [![Mechatron Prime CI](https://img.shields.io/endpoint?url=https%3A%2F%2Fthelio-nixos.tail66c90.ts.net%2Fbadges%2Ftable.json&style=for-the-badge)](https://thelio-nixos.tail66c90.ts.net/mechatron-prime/)
 
-Convert tables between CSV, TSV, Markdown, ASCII and ANSI terminal tables.
+Convert tables between CSV, TSV, Markdown, HTML, JSON Lines, ASCII and ANSI terminal tables.
 `table` detects the input format when it can and reports ambiguity when it
 cannot. A [versioned intermediate format](docs/intermediate-format.md) preserves
-cell contents and header presence between conversions.
+cell contents, header presence and scoped foreground and background colors.
 
 **[Open the online converter](https://pmarreck.github.io/table/)** for the same
-seven formats in a responsive Elm interface. Conversion and fingerprinting run
+eight formats in a responsive Elm interface. Conversion and fingerprinting run
 locally in WebAssembly; your table is never uploaded.
 
 ```sh
@@ -94,12 +94,12 @@ rollback. Bundles include dependency and Unicode license notices.
 
 ## Formats and detection
 
-Choose the destination with `--to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl`. `ndjson`
+Choose the destination with `--to csv|tsv|markdown|ir|ascii|ansi|ndjson|jsonl|html`. `ndjson`
 and `jsonl` are aliases. When `--from`
 is omitted (or set to `auto`), the converter examines the complete input. It
-recognizes a valid IR signature, JSON Lines records, Markdown table structure,
+recognizes an IR signature, JSON Lines records, HTML tables, Markdown table structure,
 boxed ASCII/ANSI tables, or a consistent multi-column CSV/TSV parse. Valid JSON
-Lines takes precedence over incidental delimiters. Multiple matching formats,
+Lines and HTML with leading markup take precedence over incidental delimiters. Multiple matching formats,
 empty input and single-column delimited input require an explicit `--from`.
 Detection uses the source alone; the destination does not resolve ambiguity.
 Visual input still requires `--allow-lossy`. Use `--from` to override detection
@@ -125,6 +125,26 @@ numbers without floating-point rounding; other cells remain strings. Empty
 cells stay `""` unless `--coerce-empty-to-null` is set. Use `--ndjson` or `--jsonl`
 as output shortcuts. `--json` also works, with a warning on stderr.
 See [JSON Lines forms, coercions and validation](docs/ndjson.md).
+
+HTML accepts one `<table>` in a fragment or document. A first row with only
+`<th>` cells or inside `<thead>` supplies the header. Cells preserve text and
+character references, and `<br>` supplies line breaks. Output escapes cell
+text and uses generated table markup. Attributes other than inline color
+declarations are ignored, including `rowspan` and `colspan`. The physical
+rows must form a rectangle.
+
+```sh
+table --to html < data.csv
+table --from html --to ansi < colored-table.html
+```
+
+The reader keeps inline `color` and `background-color` on the table, row
+groups, rows and cells. Each channel inherits independently, with the cell
+taking priority over its row, then its group, then the table. Supported
+values are CSS named colors, hex colors, and numeric or percentage `rgb()`
+and `rgba()` with opaque alpha. Invalid or unsupported declarations report
+the affected scope and property. HTML, IR and colored ANSI output carry
+colors. Other destinations warn on stderr when they discard them.
 
 Markdown requires a header and delimiter row. Input reads table-cell source,
 not rendered inline Markdown: it removes surrounding cell whitespace and
@@ -169,9 +189,13 @@ The reader accepts boxed tables with the predecessor's ASCII or Unicode border
 profiles and exact display-cell column boundaries. Unicode input uses the same
 pinned Unicode 17 grapheme and width policy as the predecessor renderer. Extra separators, inconsistent widths, missing borders and ambiguous
 row separators are errors. A separator after the first row marks a header; its
-absence means no header. ANSI mode discards SGR sequences consisting of ESC,
-`[`, decimal parameters separated by semicolons, and `m`; other escape forms,
-including colon-form SGR, are rejected. ASCII mode rejects all escape sequences.
+absence means no header. ANSI input reads basic and bright palette colors,
+256-color indices and truecolor, with either semicolon or colon SGR
+parameters. Palette values use fixed ANSI/xterm RGB values. Cells with mixed
+colors use the first visible color and report the approximation. Other
+terminal escape forms are rejected, and ASCII input rejects all escapes.
+ANSI output uses truecolor for preserved colors. `--color never` and `--plain`
+discard those colors with a warning.
 
 Custom input borders can be specified as 11 comma-separated single, safe,
 one-cell Unicode characters (excluding whitespace and comma), in this order: top left, top join, top
@@ -180,7 +204,7 @@ right, horizontal, vertical. For example, `--visual-glyphs '*,*,*,*,*,*,*,*,*,~,
 Horizontal, vertical and junction glyphs must be distinct from one another.
 An input cell containing the vertical separator is rejected as ambiguous.
 
-The Nix suite exercises all 49 format pairs on unclipped, unambiguous data,
+The Nix suite exercises all 64 format pairs on unclipped, unambiguous data,
 checks CSV against the independent Rust `csv` crate using control characters and
 randomized cells, checks rendered Markdown with the GFM reference parser, and
 runs the pinned predecessor's CLI checks for headers, options, colors, glyphs
@@ -192,7 +216,7 @@ are not a claim that visual tables recover clipped or padded source data.
 ### Online converter
 
 The [web app](https://pmarreck.github.io/table/) supports CSV, TSV, Markdown,
-ASCII, ANSI, IR and NDJSON/JSONL in both directions, conservative format detection, header
+ASCII, ANSI, IR, NDJSON/JSONL and HTML in both directions, conservative format detection, header
 selection, per-column widths/alignment/clipping, color, decimal separators,
 plain layouts and custom input borders. Finite choices use dropdowns.
 Copy and Download retain the original output bytes. IR's preview substitutes
@@ -200,8 +224,8 @@ the pinned printable-binary glyphs for control characters; copying uses raw IR,
 and downloading preserves exact bytes. The preview itself is not an IR encoding.
 
 `nix build .#web` builds all static assets using pinned Elm and WASM toolchains.
-`./test` includes 70 WASM conformance cases for **both Rust and Zig**, plus all
-36 browser conversion routes, fingerprinting, options, raw clipboard/download
+`./test` includes shared conformance cases for **both Rust and Zig** WASM guests, plus all
+64 browser conversion routes, fingerprinting, options, raw clipboard/download
 checks, stale-result protection, inert HTML, local-only requests and mobile
 layout. Browser tests replace the clipboard with a collecting adapter.
 GitHub Actions publishes the checked static artifact to Pages; Mechatron remains

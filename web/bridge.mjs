@@ -3,7 +3,7 @@ let worker;
 let version = 1;
 let rawResult = null;
 let timer;
-const emptyReply = (kind, token, values = {}) => ({ kind, token, ok: false, source: "auto", rows: 0, columns: 0, display: "", error: "", bytes: 0, ...values });
+const emptyReply = (kind, token, values = {}) => ({ kind, token, ok: false, source: "auto", rows: 0, columns: 0, display: "", error: "", warning: "", bytes: 0, ...values });
 const send = value => app.ports.fromEngine.send(value);
 function startWorker() {
     worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
@@ -41,7 +41,7 @@ app.ports.toEngine.subscribe(request => {
                 Promise.resolve(operation).then(() => send(emptyReply("copy", captured.token, { ok: true })), failed);
             } catch { failed(); }
         } else {
-            const extensions = { csv: "csv", tsv: "tsv", markdown: "md", ascii: "txt", ansi: "ansi", ir: "ir", ndjson: "jsonl" };
+            const extensions = { csv: "csv", tsv: "tsv", markdown: "md", ascii: "txt", ansi: "ansi", ir: "ir", ndjson: "jsonl", html: "html" };
             const url = URL.createObjectURL(new Blob([captured.bytes], { type: "application/octet-stream" }));
             const link = document.createElement("a");
             link.href = url; link.download = `table.${extensions[captured.format]}`;

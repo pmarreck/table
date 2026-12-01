@@ -25,6 +25,8 @@ let
     nativeBuildInputs = [ pkgs.zig_0_16 ];
     buildPhase = setup + ''
       mkdir -p "$out"
+      cp src/html-entities.tsv zig/html-entities.tsv
+      cp src/css-colors.tsv zig/css-colors.tsv
       zig build-exe wasm-zig.zig ${renderObject}/lib/table-renderer.o native/io.c ${unicodeSource}/utf8proc.c \
         -target wasm32-wasi -O ReleaseFast -lc -fno-entry -rdynamic \
         -DTABLE_UNICODE_ONLY -DUTF8PROC_STATIC -I${unicodeSource} \
@@ -69,7 +71,7 @@ let
     installCheckPhase = ''
       export HOME="$TMPDIR/wasm-home"
       mkdir -p "$HOME"
-      node ${pkgs.lib.fileset.toSource { root = ../.; fileset = pkgs.lib.fileset.unions [ ../tests/wasm.mjs ../tests/ndjson-wasm.mjs ../tests/ndjson-vectors.json ../web/engine.mjs ]; }}/tests/wasm.mjs \
+      node ${pkgs.lib.fileset.toSource { root = ../.; fileset = pkgs.lib.fileset.unions [ ../tests/wasm.mjs ../tests/ndjson-wasm.mjs ../tests/ndjson-vectors.json ../tests/html-color-wasm.mjs ../tests/html-color-vectors.json ../web/engine.mjs ]; }}/tests/wasm.mjs \
         "$out/table-rust.wasm" ${zig}/table-zig.wasm ${nativeCli}/bin/table-rust
     '';
   };

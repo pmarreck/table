@@ -7,6 +7,15 @@ local uv=require('luv')
 local json=require('cjson')
 local bit=require('bit')
 local M={uv=uv,json=json}
+
+-- A child can reject its arguments and close stdin before a pending write.
+-- Let libuv report EPIPE to the writer while the exit status is collected.
+if jit.os~='Windows' then
+    local broken_pipe=uv.new_signal()
+    assert(broken_pipe:start('sigpipe',function() end))
+    broken_pipe:unref()
+end
+
 function M.read(path)
     local file=assert(io.open(path,'rb')); local data=assert(file:read('*a')); assert(file:close()); return data
 end

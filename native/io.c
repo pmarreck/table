@@ -20,6 +20,31 @@ int64_t table_width(const unsigned char *s,size_t n) {
         if(w>cells) cells=w; previous=cp; i+=(size_t)k;
     } return total+cells;
 }
+/* Return the byte boundary after exactly `columns` cells, or -1. The next
+ * grapheme is excluded. Offsets are for length-delimited UTF-8 buffers. */
+int64_t table_width_prefix(const unsigned char *s,size_t n,uint32_t columns) {
+    if (columns == 0) return 0;
+    size_t i = 0;
+    int32_t previous = 0, state = 0;
+    int64_t total = 0, cells = 0;
+    while (i < n) {
+        int32_t cp;
+        int length = table_next(s + i, n - i, &cp);
+        if (length <= 0) return -1;
+        if (i && utf8proc_grapheme_break_stateful(previous, cp, &state)) {
+            total += cells;
+            if (total >= columns) return total == columns ? (int64_t)i : -1;
+            cells = 0;
+        }
+        int category = table_category(cp);
+        int width = (category == 6 || category == 8 || category == 27) ? 0 : utf8proc_charwidth(cp);
+        if (cp == 0xfe0f || cp == 0x20e3 || (cp >= 0x1f1e6 && cp <= 0x1f1ff)) width = 2;
+        if (width > cells) cells = width;
+        previous = cp;
+        i += (size_t)length;
+    }
+    return total + cells == columns ? (int64_t)n : -1;
+}
 #ifndef TABLE_UNICODE_ONLY
 #ifdef _WIN32
 #include <windows.h>

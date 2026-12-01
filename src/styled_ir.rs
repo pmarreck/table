@@ -16,7 +16,7 @@ pub fn decode(input: &[u8]) -> Result<StyledTable, String> {
     };
     let mut reader = Reader(input);
     let mut table = StyledTable::from(Table { header: None, rows: Vec::new() });
-    table.table = reader.metadata("table")?;
+    table.table = reader.metadata("file")?;
     let mut row_index = 0;
     while reader.take(&[GS]) {
         let scope = format!("group at row {}", row_index + 1);
@@ -103,7 +103,7 @@ pub fn encode(table: &StyledTable) -> Result<Vec<u8>, String> {
 fn valid_key(key: &str) -> bool {
     let Some((first, rest)) = key.as_bytes().split_first() else { return false };
     first.is_ascii_lowercase()
-        && rest.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && rest.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'.' | b'_'))
 }
 
 fn emit_metadata(meta: Option<&Metadata>, bytes: &mut Vec<u8>) -> Result<(), String> {
@@ -193,7 +193,7 @@ impl Reader<'_> {
                         return Err(format!("duplicate IR metadata key {key:?}"));
                     }
                     *channel = Some(Rgb::from_hex(&value).ok_or_else(|| {
-                        format!("invalid {name} {value:?}; expected 3 or 6 hex digits")
+                        format!("invalid {name}; expected 3 or 6 hex digits")
                     })?);
                 }
                 _ => {
@@ -205,6 +205,9 @@ impl Reader<'_> {
             }
             if self.take(CLOSE) {
                 return Ok(meta);
+            }
+            if self.0.is_empty() {
+                return Err("unterminated IR metadata block".into());
             }
             if !self.take(&[RS]) {
                 return Err("expected IR metadata pair separator or closing escape".into());

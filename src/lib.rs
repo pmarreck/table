@@ -171,3 +171,7 @@ pub mod visual;
 pub mod visual_input;
 pub mod style;
 pub mod styled_ir;
+pub mod html;
+mod ansi_color;
+pub mod ansi_output;
+pub mod convert;

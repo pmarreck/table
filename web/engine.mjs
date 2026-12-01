@@ -1,5 +1,5 @@
 // Binary transport and a capability-limited WASI host shared by browser/tests.
-export const formats = ["auto", "csv", "tsv", "markdown", "ascii", "ansi", "ir", "ndjson"];
+export const formats = ["auto", "csv", "tsv", "markdown", "ascii", "ansi", "ir", "ndjson", "html"];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const alignments = ["auto", "left", "right", "center"];
@@ -33,7 +33,8 @@ export function packRequest(input, options = {}, inspect = false) {
     const word = (i, value) => view.setUint32(i * 4, value, true);
     [0x31574254, inspect ? 0 : 1, source, destination,
         (options.header === false ? 0 : 1) | (options.allowLossy ? 2 : 0) | (options.plain ? 4 : 0) | (options.color === "always" ? 8 : 0)
-        | (jsonMode === 1 ? 16 : 0) | (jsonMode === 2 ? 32 : 0) | (json && options.coerceEmptyToNull ? 64 : 0),
+        | (jsonMode === 1 ? 16 : 0) | (jsonMode === 2 ? 32 : 0) | (json && options.coerceEmptyToNull ? 64 : 0)
+        | (options.color === "never" ? 128 : 0),
         rendering ? positive(options.width ?? 80, "Table width") : 80,
         rendering ? choice(decimals, options.decimal ?? ".", "decimal separator") : 0,
         rendering ? choice(alignments, options.alignment ?? "auto", "alignment") : 0,
@@ -96,7 +97,7 @@ export async function createEngine(binary) {
             const length = api.table_result_len() >>> 0;
             // Empty Zig slices may carry a non-address sentinel. Never dereference it.
             const bytes = length ? new Uint8Array(memory.buffer, api.table_result_ptr() >>> 0, length).slice() : new Uint8Array();
-            return { ok: status === 0, bytes, source: formats[api.table_source()] ?? "auto", rows: api.table_rows(), columns: api.table_columns(), error: status ? decoder.decode(bytes) : "" };
+            return { ok: status === 0, bytes, source: formats[api.table_source()] ?? "auto", rows: api.table_rows(), columns: api.table_columns(), error: status ? decoder.decode(bytes) : "", warnings: api.table_warnings?.() ?? 0 };
         },
         convert(input, options, inspect = false) { return this.raw(packRequest(input, options, inspect)); }
     };
