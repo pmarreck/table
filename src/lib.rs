@@ -42,16 +42,26 @@ pub fn encode(table: &Table) -> Result<Vec<u8>, &'static str> {
 fn encode_row(row: &[String], out: &mut Vec<u8>) {
     for (i, cell) in row.iter().enumerate() {
         if i != 0 { out.push(US); }
-        for &b in cell.as_bytes() {
-            let escaped = match b {
-                ESC => Some(b'e'), FS => Some(b'f'), GS => Some(b'g'),
-                RS => Some(b'r'), US => Some(b'u'), _ => None,
-            };
-            if let Some(code) = escaped { out.push(ESC); out.push(code); }
-            else { out.push(b); }
-        }
+        escape(cell, out);
     }
     out.push(RS);
+}
+
+fn escape(value: &str, out: &mut Vec<u8>) {
+    for &byte in value.as_bytes() {
+        let code = match byte {
+            ESC => b'e', FS => b'f', GS => b'g', RS => b'r', US => b'u',
+            _ => { out.push(byte); continue; }
+        };
+        out.extend_from_slice(&[ESC, code]);
+    }
+}
+
+fn unescape(code: u8) -> Result<u8, &'static str> {
+    match code {
+        b'e' => Ok(ESC), b'f' => Ok(FS), b'g' => Ok(GS),
+        b'r' => Ok(RS), b'u' => Ok(US), _ => Err("invalid escape"),
+    }
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Table, &'static str> {
@@ -80,7 +90,7 @@ pub fn decode(bytes: &[u8]) -> Result<Table, &'static str> {
             ESC => {
                 let code = *bytes.get(i).ok_or("incomplete escape")?;
                 i += 1;
-                field.push(match code { b'e' => ESC, b'f' => FS, b'g' => GS, b'r' => RS, b'u' => US, _ => return Err("invalid escape") });
+                field.push(unescape(code)?);
                 started = true;
             }
             _ => { field.push(b); started = true; }
@@ -159,3 +169,5 @@ pub mod ndjson;
 pub mod detect;
 pub mod visual;
 pub mod visual_input;
+pub mod style;
+pub mod styled_ir;
