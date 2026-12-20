@@ -20,6 +20,9 @@ CSV
 
 ## Build and run
 
+To embed the converter in an application, build the [C library](docs/c-api.md)
+with `nix build .#libtable`. The [C example](https://github.com/pmarreck/table/blob/yolo/ffi/example.c) converts CSV to JSON Lines.
+
 With Nix installed, run these commands in a checkout on Linux x86-64.
 The build publishes `bin/<PF>/table`. Use `bin/macos-arm64` on Apple silicon.
 

@@ -72,6 +72,7 @@
         renderer.packages.${system}.default.nativeBuildInputs;
       coreDeps = pkgs.rustPlatform.importCargoLock { lockFile = ./Cargo.lock; };
       unicodeSource = "${coreDeps}/utf8proc-sys-0.1.2/utf8proc";
+      ffi = import ./ffi { inherit pkgs renderer unicodeSource buildInfo; rustPlatform = platformFor pkgs; };
       wasm = import ./wasm { inherit pkgs renderer toolchainFor unicodeSource buildInfo; nativeCli = bundle canonical; };
       web = import ./web { inherit pkgs renderer wasm unicodeSource coreDeps buildInfo buildLabel; nativeCli = bundle canonical; };
       pf = { x86_64-linux = "linux-amd64"; aarch64-linux = "linux-arm64"; aarch64-darwin = "macos-arm64"; }.${system};
@@ -435,6 +436,9 @@ EOF
       profiling-tool = renderer.inputs.performance-profiling.packages.${system}.default;
       csv-oracle = csvOracle;
       wasm-zig = wasm.zig;
+      libtable = ffi.library;
+      libtable-check = ffi.check;
+      ffi-formatter = pkgs.rustfmt;
       wasm-rust = wasm.rust;
       wasm-renderer = wasm.renderObject;
       wasm-check = wasm.rust;
@@ -567,6 +571,7 @@ EOF
     checks = forAll (system: {
       package = self.packages.${system}.default;
       wasm = self.packages.${system}.wasm-check;
+      ffi = self.packages.${system}.libtable-check;
       web = self.packages.${system}.web-check;
     });
   };
