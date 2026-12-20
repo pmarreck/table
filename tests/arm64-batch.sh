@@ -27,3 +27,16 @@ run_batch() {
     done
     return "$status"
 }
+
+# Verify the IDs recorded after all four CLIs agreed, independently of the
+# comparison runner's partition logic. An absent report also fails awk.
+# @big_o {"function":"arm64::verify_parity","id":"arm64_coverage","n":"case IDs","work":"IDs checked","model":"O(n)"}
+verify_parity() {
+    local total=$1
+    shift
+    [[ $total =~ ^[1-9][0-9]*$ && $# -gt 0 ]] || return 2
+    awk -v total="$total" '
+        !/^[1-9][0-9]*$/ || $1 > total || seen[$1]++ { invalid = 1 }
+        END { if (invalid || NR != total) exit 1 }
+    ' "$@"
+}

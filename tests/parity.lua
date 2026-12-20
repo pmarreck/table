@@ -1,12 +1,25 @@
 package.path='./scripts/?.lua;'..package.path
 local H=require('harness')
 local diagnostic=arg[1]=='--pair'
-local binaries={}; for i=diagnostic and 2 or 1,#arg do binaries[#binaries+1]=arg[i] end
+-- Keep generation and RNG consumption identical across partitions. Only the
+-- four independent CLI calls for a comparison belong to one worker.
+local partition,partitions,report=1,1,nil
+local first=diagnostic and 2 or 1
+if arg[1]=='--partition' then
+    partition,partitions=tonumber(arg[2]),tonumber(arg[3])
+    assert(partition and partitions and partition%1==0 and partitions%1==0
+        and partition>=1 and partition<=partitions and partitions<=1200,'invalid parity partition')
+    report=assert(io.open(assert(arg[4]),'w'))
+    first=5
+end
+local binaries={}; for i=first,#arg do binaries[#binaries+1]=arg[i] end
 assert(#binaries==(diagnostic and 2 or 4),'full qualification requires four CLIs; --pair is diagnostic only')
 local env={COLUMNS='80',TERM='dumb',NO_COLOR='1',TSV_TO_ANSI_TABLE_GLYPHS=''}
 local function run(binary,args,data) return H.run(binary,args,data,{env=env,timeout_ms=15000}) end
-local count=0
+local count,completed=0,0
 local function compare(args,data)
+    count=count+1
+    if (count-1)%partitions~=partition-1 then return end
     local expected=run(binaries[1],args,data)
     for i=2,#binaries do
         local actual=run(binaries[i],args,data)
@@ -15,7 +28,8 @@ local function compare(args,data)
         H.equal(actual.stdout,expected.stdout,description..': stdout')
         H.equal(actual.stderr,expected.stderr,description..': stderr')
     end
-    count=count+1
+    completed=completed+1
+    if report then assert(report:write(count,'\n')) end
 end
 local formats={'csv','tsv','markdown','ir','ascii','ansi','ndjson','html'}
 for _,case in ipairs(require('tests.ndjson').cases()) do compare(case.args,case.input) end
@@ -114,4 +128,10 @@ for _,length in ipairs({0,1,15,16,17,31,32,33,63,64,65}) do
     end
 end
 assert(count==1200,'parity corpus lost cases')
-print((diagnostic and 'Diagnostic' or 'Full')..' parity: '..count..' cases agree across '..#binaries..' CLIs')
+if report then
+    assert(report:close())
+    print(('Parity partition %d/%d: %d cases agree across %d CLIs'):format(partition,partitions,completed,#binaries))
+else
+    assert(completed==count,'incomplete parity run')
+    print((diagnostic and 'Diagnostic' or 'Full')..' parity: '..completed..' cases agree across '..#binaries..' CLIs')
+end

@@ -33,7 +33,7 @@ run_traced() {
         printf "%s\n" "$result" > "$receipt" || exit 1
         exit "$result"
     ' table-proot "$receipt" "$@" || status=$?
-    [[ -s "$receipt" ]] || { echo 'missing emulation completion receipt' >&2; return 1; }
+    [[ -s "$receipt" ]] || { echo "missing emulation completion receipt (tracer status $status, command $1)" >&2; return 1; }
     local actual
     actual=$(cat "$receipt") || return 1
     [[ $actual =~ ^[0-9]+$ && $actual -le 255 ]] || return 1
@@ -64,5 +64,15 @@ check_implementation() {
     run_traced env LUA_CPATH="$TABLE_EMULATION_LUA_CPATH;;" "$runner" -joff tests/shared.lua "$binary" "$renderer" "$csv" "$markdown"
 }
 run_batch "${NIX_BUILD_CORES:-1}" check_implementation "$rust" "$zig" "$roc" "$lua" || exit "$?"
-run_traced env LUA_CPATH="$TABLE_EMULATION_LUA_CPATH;;" "$runner" -joff tests/parity.lua "$rust" "$zig" "$roc" "$lua" || exit "$?"
+# Thousands of serial QEMU launches in one trace can exhaust its hang guard.
+# Bound each trace's work independently of the number of available cores.
+coverage=$(mktemp -d "$TMPDIR/table-parity.XXXXXXXX") || exit 1
+partitions=(1 2 3 4)
+check_partition() {
+    run_traced env LUA_CPATH="$TABLE_EMULATION_LUA_CPATH;;" "$runner" -joff tests/parity.lua \
+        --partition "$1" "${#partitions[@]}" "$coverage/$1" "$rust" "$zig" "$roc" "$lua"
+}
+run_batch "${NIX_BUILD_CORES:-1}" check_partition "${partitions[@]}" || exit "$?"
+verify_parity 1200 "${partitions[@]/#/$coverage/}" || { echo 'incomplete or duplicate ARM64 parity coverage' >&2; exit 1; }
+echo 'Full parity: 1200 cases agree across 4 CLIs'
 echo 'Linux ARM64 emulated acceptance passed; native qualification remains deferred.'

@@ -19,3 +19,16 @@
     TMPDIR=$root run_batch 1 check_job a b || exit 1
     [[ -s $root/a && -s $root/b ]] || exit 1
 )
+
+# A set comparison alone would miss duplicates. Both a repeated ID and a
+# missing ID must fail, even when the number of lines is correct.
+(
+    root=$(mktemp -d "$TMPDIR/table-coverage-control.XXXXXXXX") || exit 1
+    printf '1\n3\n' > "$root/odd"
+    printf '2\n4\n' > "$root/even"
+    verify_parity 4 "$root/odd" "$root/even" || { echo 'rejected complete interleaved coverage' >&2; exit 1; }
+    printf '2\n2\n' > "$root/duplicate"
+    if verify_parity 4 "$root/odd" "$root/duplicate"; then echo 'accepted duplicate case' >&2; exit 1; fi
+    if verify_parity 4 "$root/odd"; then echo 'accepted missing cases' >&2; exit 1; fi
+    if verify_parity 4 "$root/odd" "$root/even" "$root/odd"; then echo 'accepted repeated batch' >&2; exit 1; fi
+)
