@@ -192,7 +192,27 @@ are not a claim that visual tables recover clipped or padded source data.
 The [web app](https://pmarreck.github.io/table/) supports CSV, TSV, Markdown,
 ASCII, ANSI, IR, NDJSON/JSONL and HTML in both directions, conservative format detection, header
 selection, per-column widths/alignment/clipping, color, decimal separators,
-plain layouts and custom input borders. Finite choices use dropdowns.
+plain layouts and custom input borders. Pick a destination to convert immediately.
+Editing the input updates the result after a short pause. For a pasted ASCII
+or ANSI table, check **Accept possible loss from visual input** in the result
+pane. Padding is removed and clipped text cannot be recovered.
+
+**Roll** replaces the current input with a seeded example and picks a
+different output format. **Replay** reproduces the rows, colors and format
+pair with the same decimal or hexadecimal seed. For example, seed `42`
+includes “quarterly optimism”. You can compare its rows with the bundled
+`tsv-to-ansi-table example --seed 42 --terminal-width 2000 --color never`.
+Try seed `50` for HTML to ANSI with color, or `93` without.
+Generated boxes are ready to convert immediately.
+
+Markdown and HTML results include source and a rendered table.
+The preview shows up to 40 rows of text and colors, without executing markup.
+It is limited to 256 KiB of output, 128 columns and 5,000 data cells.
+The [native intermediate format](intermediate-format.md) preview shows up
+to 64 KiB, with control characters made visible by
+[printable_binary](https://github.com/pmarreck/printable_binary).
+
+Finite choices use dropdowns.
 Copy and Download retain the original output bytes. IR's preview substitutes
 the pinned printable-binary glyphs for control characters; copying uses raw IR,
 and downloading preserves exact bytes. The preview itself is not an IR encoding.

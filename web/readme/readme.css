@@ -92,3 +92,25 @@ footer { border-top: 1px solid var(--rule); border-bottom: 0 }
   .command { padding: 12px }
   article pre, footer { font-size: 13px }
 }
+.examples, .example-actions { display: flex; align-items: center; gap: 10px }
+.examples { margin: 14px 0; flex-wrap: wrap; justify-content: space-between; color: #405b56; font-size: 15px }
+.example-actions { max-width: 100%; gap: 8px }
+.example-actions input { min-width: 0; width: 21ch; border: 1px solid var(--rule); border-radius: 6px; padding: 7px; font: 16px var(--mono); height: 40px }
+.example-actions button { flex: none }
+#roll-example { background: var(--green); border-color: var(--green); color: white }
+#roll-example:hover { background: #104c41 }
+#source, #result { tab-size: 4 }
+@media (max-width: 570px) {
+  .examples { gap: 5px }
+  .example-actions { width: 100% }
+  .lead { margin-bottom: 9px }
+  .screen { min-height: 140px }
+}
+.preview, #intermediate { margin: 20px 0; padding: 16px 20px; background: white; border: 1px solid var(--rule); border-radius: 12px; font-size: 15px }
+.preview { overflow: auto; max-height: 24rem }
+.preview h2, #intermediate h2 { margin: 0 0 10px; font-size: 19px }
+#native { max-height: 14rem; overflow: auto; background: #f6faf7; padding: 12px }
+#legend { white-space: pre-wrap; color: var(--green) }
+#rendered { border-collapse: collapse; margin-bottom: 6px }
+#rendered th, #rendered td { white-space: pre-wrap; text-align: left; border: 1px solid var(--rule); padding: 8px 14px }
+#rendered th { background: #e9f4ee }

@@ -12,8 +12,8 @@ export async function loadTerminal() {
 }
 
 // @big_o {"function":"terminal::paint","id":"readme_terminal","n":"input bytes","m":"viewport cells","work":"bytes and cells visited","model":"O(n+m)"}
-export function paint(host, ghostty, ansi, lines) {
-    const cols = 80;
+export function paint(host, ghostty, ansi, lines, cols) {
+    if (cols < 1 || cols > 2000) return;
     const vt = ghostty.createTerminal(cols, lines, cobalt);
     try {
         vt.write(ansi.replaceAll("\n", "\r\n"));

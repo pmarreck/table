@@ -16,7 +16,7 @@ CSV
 
 ![Terminal table with city and item columns aligned on the left and quantities 8, 120 and 34 aligned on the right](docs/table.png)
 
-**[Open the online converter](https://pmarreck.github.io/table/)** · [Command and browser reference](docs/usage.md)
+**[Open the online converter](https://pmarreck.github.io/table/)** · [Try the interactive README](https://pmarreck.github.io/table/README.html) · [Command and browser reference](docs/usage.md)
 
 ## Build and run
 
@@ -75,8 +75,10 @@ Run `./bm` for all four CLIs or `./bm-web` for browser measurements.
 ### Online converter
 
 The [converter](https://pmarreck.github.io/table/) detects and converts
-tables locally in WebAssembly. It accepts up to 8 MiB. Download IR to
-preserve the exact control bytes.
+tables locally in WebAssembly. Paste up to 8 MiB or roll the dice for a
+seeded example. Try seed `42` for some quarterly optimism. Change the
+destination to see the result update. Markdown and HTML include both
+source and rendered views. Download IR to preserve the exact control bytes.
 
 A [warmed Chromium benchmark](docs/usage.md#online-converter) converted
 4,096 three-column CSV rows to TSV in **1.14 ms** median with Rust WASM

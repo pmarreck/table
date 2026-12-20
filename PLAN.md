@@ -8,3 +8,5 @@
 - [ ] Qualify native Linux ARM64 and Windows x86-64/ARM64 runtime behavior, including the ARM64 UCRT mapping; native ARM64 is deferred by the owner while only emulators are available (context: docs/plan_context/platform-qualification.md).
 - [ ] Complete independently reviewed growth, cold-start and memory gates and integrate required checks into ./test (context: docs/performance.md).
 - [ ] Publish and verify an interactive README on Pages with editable examples, local WASM and a matching GitHub introduction. (impact: 5, exposure: 10, upfront: 5, carrying: 3, id: 01a293c9c5ab7c19bbdb88d2654a2842)
+- [ ] Share seeded CLI examples, automatic conversion, rendered Markdown, color previews and printable native IR across both Pages tools. (impact: 5, exposure: 10, upfront: 4, carrying: 2, id: 01a294478c177ae9a957fcc03d0a7440)
+- [ ] Provide a documented C library interface with length-delimited input and output and a compiled C conformance check after the Pages changes. (impact: 5, exposure: 5, upfront: 4, carrying: 3, id: 01a2944ff3e4772fb6c05e66aab0c32e)

@@ -5,7 +5,7 @@ import Dict
 import Json.Encode as J
 import Process
 import Task
-import Types exposing (Column, Format(..), Model, Msg(..), Reply, Setting(..), Toggle(..), canConvert, formatName, parseFormat, visual)
+import Types exposing (Column, Format(..), Model, Msg(..), Reply, Setting(..), Toggle(..), formatName, parseFormat, visual)
 import View
 
 
@@ -33,6 +33,7 @@ main =
 initial : Model
 initial =
     { input = sample
+    , seed = "42"
     , source = Nothing
     , destination = Markdown
     , detected = Nothing
@@ -65,7 +66,12 @@ initial =
 
 
 changed : Model -> ( Model, Cmd Msg )
-changed model =
+changed =
+    schedule 220
+
+
+schedule : Float -> Model -> ( Model, Cmd Msg )
+schedule delay model =
     let
         next : Model
         next =
@@ -74,7 +80,7 @@ changed model =
     ( next
     , Cmd.batch
         [ toEngine (J.object [ ( "kind", J.string "invalidate" ), ( "token", J.int next.token ) ])
-        , Process.sleep 220 |> Task.perform (\_ -> Inspect next.token)
+        , Process.sleep delay |> Task.perform (\_ -> Inspect next.token)
         ]
     )
 
@@ -91,7 +97,7 @@ update msg model =
         SetDestination value ->
             case parseFormat value of
                 Just format ->
-                    changed { model | destination = format }
+                    schedule 0 { model | destination = format }
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -170,18 +176,24 @@ update msg model =
             if token /= model.token || not model.ready then
                 ( model, Cmd.none )
 
-            else if model.input == "" && model.source == Nothing then
+            else if model.input == "" then
                 ( { model | inspecting = False, detected = Nothing, rows = 0, columns = 0 }, Cmd.none )
 
             else
                 ( { model | inspecting = True }, request "inspect" model )
 
-        Convert ->
-            if canConvert model then
-                ( { model | busy = True, result = Nothing, error = "", copyStatus = "" }, request "convert" model )
+        EditSeed value ->
+            ( { model | seed = value }, Cmd.none )
 
-            else
-                ( model, Cmd.none )
+        Generate fresh ->
+            let
+                token : Int
+                token =
+                    model.token + 1
+            in
+            ( { model | token = token, busy = True, inspecting = False, result = Nothing, error = "", copyStatus = "" }
+            , toEngine (J.object [ ( "kind", J.string "example" ), ( "token", J.int token ), ( "seed", J.string model.seed ), ( "fresh", J.bool fresh ) ])
+            )
 
         Received reply ->
             if reply.kind == "ready" then
@@ -200,23 +212,51 @@ update msg model =
 
             else
                 case reply.kind of
-                    "inspect" ->
-                        ( { model
-                            | inspecting = False
-                            , detected =
-                                if reply.ok then
-                                    parseFormat reply.source
+                    "example" ->
+                        case reply.example of
+                            Just example ->
+                                schedule 0
+                                    { initial
+                                        | token = model.token
+                                        , ready = True
+                                        , buildRevision = model.buildRevision
+                                        , legend = model.legend
+                                        , seed = example.seed
+                                        , input = example.input
+                                        , destination = Maybe.withDefault Markdown (parseFormat example.destination)
+                                        , jsonMode = example.jsonMode
+                                        , lossy = visual (parseFormat example.source)
+                                        , color = example.color
+                                        , width = "2000"
+                                    }
 
-                                else
-                                    Nothing
-                            , rows = reply.rows
-                            , columns = reply.columns
-                            , error = reply.error
-                            , page = min model.page ((max 1 reply.columns - 1) // 8)
-                            , overrides = Dict.filter (\index _ -> index < reply.columns) model.overrides
-                          }
-                        , Cmd.none
-                        )
+                            Nothing ->
+                                ( { model | busy = False, error = reply.error }, Cmd.none )
+
+                    "inspect" ->
+                        let
+                            inspected : Model
+                            inspected =
+                                { model
+                                    | inspecting = False
+                                    , detected =
+                                        if reply.ok then
+                                            parseFormat reply.source
+
+                                        else
+                                            Nothing
+                                    , rows = reply.rows
+                                    , columns = reply.columns
+                                    , error = reply.error
+                                    , page = min model.page ((max 1 reply.columns - 1) // 8)
+                                    , overrides = Dict.filter (\index _ -> index < reply.columns) model.overrides
+                                }
+                        in
+                        if reply.ok && (not (visual inspected.detected) || inspected.lossy) then
+                            ( { inspected | busy = True }, request "convert" inspected )
+
+                        else
+                            ( inspected, Cmd.none )
 
                     "convert" ->
                         ( { model
@@ -224,7 +264,7 @@ update msg model =
                             , error = reply.error
                             , result =
                                 if reply.ok then
-                                    Just { display = reply.display, bytes = reply.bytes, warning = reply.warning }
+                                    Just { display = reply.display, bytes = reply.bytes, warning = reply.warning, native = reply.native, rendered = reply.rendered }
 
                                 else
                                     Nothing
@@ -265,7 +305,7 @@ update msg model =
                 ( model, Cmd.none )
 
         Example ->
-            changed { model | input = sample, source = Nothing, header = True, lossy = False, borders = "auto", overrides = Dict.empty, page = 0 }
+            schedule 0 { initial | ready = model.ready, legend = model.legend, buildRevision = model.buildRevision, token = model.token }
 
         Clear ->
             changed { model | input = "", detected = Nothing, rows = 0, columns = 0, overrides = Dict.empty }

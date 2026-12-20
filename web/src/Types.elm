@@ -1,4 +1,4 @@
-module Types exposing (Column, ConversionResult, Format(..), Model, Msg(..), Reply, Setting(..), Toggle(..), canConvert, effectiveSource, formatLabel, formatName, names, parseFormat, visual)
+module Types exposing (Cell, Column, ConversionResult, ExampleData, Format(..), Model, Msg(..), Reply, Setting(..), Toggle(..), effectiveSource, formatLabel, formatName, names, parseFormat, visual)
 
 import Dict exposing (Dict)
 
@@ -36,16 +36,25 @@ type alias Column =
     { width : String, alignment : String, overflow : String }
 
 
+type alias Cell =
+    { text : String, header : Bool, foreground : String, background : String }
+
+
+type alias ExampleData =
+    { seed : String, source : String, destination : String, input : String, jsonMode : String, color : String }
+
+
 type alias Reply =
-    { kind : String, token : Int, ok : Bool, source : String, rows : Int, columns : Int, display : String, error : String, warning : String, bytes : Int }
+    { kind : String, token : Int, ok : Bool, source : String, rows : Int, columns : Int, display : String, error : String, warning : String, bytes : Int, example : Maybe ExampleData, native : String, rendered : List (List Cell) }
 
 
 type alias ConversionResult =
-    { display : String, bytes : Int, warning : String }
+    { display : String, bytes : Int, warning : String, native : String, rendered : List (List Cell) }
 
 
 type alias Model =
     { input : String
+    , seed : String
     , source : Maybe Format
     , destination : Format
     , detected : Maybe Format
@@ -86,7 +95,8 @@ type Msg
     | SetColumn Int Setting String
     | SetPage Int
     | Inspect Int
-    | Convert
+    | EditSeed String
+    | Generate Bool
     | Received Reply
     | Copy
     | Download
@@ -171,14 +181,3 @@ effectiveSource model =
 
         chosen ->
             chosen
-
-
-canConvert : Model -> Bool
-canConvert model =
-    model.ready
-        && not model.busy
-        && not model.inspecting
-        && model.error
-        == ""
-        && (model.input /= "" || model.source /= Nothing)
-        && (not (visual (effectiveSource model)) || model.lossy)

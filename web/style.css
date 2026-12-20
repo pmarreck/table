@@ -32,7 +32,18 @@ select:disabled { background: #f5f7f5; color: var(--muted); cursor: default; }
 .primary { background: var(--green); color: white; border-color: var(--green); min-height: 43px; padding: 10px 22px; white-space: nowrap; font-size: 14px; }
 .primary:hover:not(:disabled) { background: #0d5147; border-color: #0d5147; }
 .primary:disabled { opacity: .6; }
-.convert span { margin-left: 10px; }
+.examples { display: grid; gap: 6px; max-width: 420px; min-width: 0; }
+.examples small { font-size: 12px; color: var(--muted); }
+.example-actions { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.example-actions input { font-family: monospace; max-width: 21ch; }
+.example-actions button { padding: 8px 10px; min-height: 43px; flex: none; }
+#native { margin: 12px 0; max-height: 14rem; overflow: auto; font-size: 14px; }
+.preview { margin-top: 20px; overflow: auto; max-height: 21rem; }
+.preview h2 { margin-bottom: 10px; }
+#rendered { border-collapse: collapse; font-size: 14px; }
+#rendered th, #rendered td { white-space: pre-wrap; text-align: left; border: 1px solid var(--border); padding: 8px 14px; }
+#rendered th { background: #e9f4ee; }
+#source-input, #result-output { tab-size: 4; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
 .editor-card { min-width: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fafcf9; }
 .card-heading { min-height: 57px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: #fff; }
@@ -52,7 +63,17 @@ textarea::placeholder { color: #7c8b82; }
 .format-options > .field { width: 230px; }
 .check { display: flex; align-items: center; gap: 9px; font-size: 12px; line-height: 1.5; }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--green); flex-shrink: 0; }
-.lossy { padding-top: 3px; }
+.lossy { padding: 10px 14px; }
+.lossy label { font-weight: 650; cursor: pointer; }
+.lossy.waiting { background: #fff6dc; color: #573600; border: 2px solid #ad6600; margin: 10px; border-radius: 8px; }
+.lossy.waiting p { margin: 6px 0 0 25px; font-size: 13px; }
+.lossy.waiting input { outline: 2px solid #ad6600; outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .lossy.waiting input { animation: attention 1.6s ease-in-out infinite; }
+}
+@keyframes attention {
+  50% { box-shadow: 0 0 0 9px #e2a51860; }
+}
 .hint, small { font-size: 11px; line-height: 1.6; color: var(--muted); }
 .hint { margin: 6px 0 0; }
 .options { margin-top: 22px; border-top: 1px solid var(--border); }
@@ -95,7 +116,7 @@ h3 { font-size: 12px; margin: 0; }
   .intro { align-items: start; flex-direction: column; gap: 20px; padding: 35px 0 27px; }
   .privacy { font-size: 11px; }
   .conversion-bar { grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr); gap: 12px; }
-  .convert { grid-column: 1 / -1; }
+  .examples { grid-column: 1 / -1; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   textarea { height: 240px; }
 }

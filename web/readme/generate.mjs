@@ -13,7 +13,7 @@ assert(proof, "Expected an opening paragraph and the CSV example in README.md");
 const [, lead, example, command, sample] = proof;
 const body = md.slice(md.indexOf("## Build and run"), md.indexOf("### Preliminary measurements"));
 assert(body.startsWith("## Build and run") && body.includes("## Formats and detection"));
-const formats = { csv: "CSV", tsv: "TSV", ndjson: "JSON Lines", markdown: "Markdown", ansi: "ANSI" };
+const { formats } = await import(join(site, "examples.mjs"));
 const options = Object.entries(formats).map(([key, name]) => `<option value="${key}">${name}</option>`).join("\n");
 
 // @big_o {"function":"guide::html","id":"guide_markdown","n":"Markdown bytes","work":"bytes sent to cmark","model":"O(n)"}

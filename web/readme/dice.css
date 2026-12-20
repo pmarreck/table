@@ -1,0 +1,14 @@
+/* The die stays visible even when the device has no emoji font. */
+#roll-example::before {
+  content: "";
+  display: inline-block;
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: .45em;
+  border-radius: .21em;
+  vertical-align: -.14em;
+  transform: rotate(-12deg);
+  background:
+    radial-gradient(circle, var(--green) 11%, transparent 13%),
+    radial-gradient(circle, var(--green) 21%, transparent 25%) 0 0 / 50% 50% white;
+}

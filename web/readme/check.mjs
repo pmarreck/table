@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
-const formats = ["csv", "tsv", "ndjson", "markdown", "ansi"];
+const formats = ["csv", "tsv", "ndjson", "markdown", "ansi", "html"];
 const sample = "City,Item,Qty\nZürich,Pears,8\n東京,Yuzu,120\nBogotá,Limes,34\n";
 const options = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 
@@ -38,6 +38,8 @@ export async function checkReadme({ browser, origin, cli, evidence, failures }) 
         }, asset), [width, height]);
     }
 
+    assert.equal(await page.locator("#roll-example").count(), 1, "The guide must offer a fresh seeded example");
+    assert.match(await page.locator("#roll-example").evaluate(node => getComputedStyle(node, "::before").backgroundImage), /radial-gradient/);
     const native = (input, from, to) => execFileSync(cli, [
         "--from", from, "--to", to, ...(from === "ansi" ? ["--allow-lossy"] : []),
         ...(to === "ansi" ? ["--color", "always", "--terminal-width", "80"] : []),
@@ -88,6 +90,32 @@ export async function checkReadme({ browser, origin, cli, evidence, failures }) 
     }
     await page.click("#reset");
     await ready(page);
+    assert.match(await page.textContent("#native"), /T1.*City/);
+    assert.equal(await page.locator("#intermediate a").last().getAttribute("href"), "https://github.com/pmarreck/printable_binary");
+    for (const format of ["markdown", "html"]) {
+        await page.selectOption("#to", format);
+        await ready(page);
+        assert.equal(await page.textContent("#rendered th"), "City");
+        assert.match(await page.textContent("#rendered"), /東京/);
+        assert.equal(await result.textContent(), native(sample, "csv", format));
+    }
+    await source.fill('<table style="color:#fff;background-color:#123"><tr><td>&lt;img src=x&gt;</td></tr></table>');
+    await ready(page);
+    assert.equal(await page.textContent("#rendered td"), "<img src=x>");
+    assert.equal(await page.locator("#rendered img").count(), 0);
+    assert.equal(await page.locator("#rendered td").evaluate(cell => cell.style.backgroundColor), "rgb(17, 34, 51)");
+    assert.match(await page.textContent("#native"), /T2/);
+    await page.selectOption("#to", "ansi");
+    await page.waitForSelector("#tty [data-cell]");
+    assert.match(await page.textContent("#tty"), /<img src=x>/);
+    assert(await page.locator("#tty span").evaluateAll(cells => cells.some(cell => cell.style.backgroundColor === "rgb(17, 34, 51)")));
+    await source.fill("+---+---+\n| a | b |\n+---+--x+\n");
+    await page.waitForSelector("#feedback:not(:empty)");
+    assert.match(await page.textContent("#feedback"), /Expected.*CLI.*--visual-glyphs/);
+    assert.equal(await page.textContent("#native"), "");
+    await checkExamples(page, cli, ready);
+    await page.click("#reset");
+    await ready(page);
     assert.equal(await target.inputValue(), "");
     await source.fill("x,y\n1\n");
     await page.waitForSelector("#feedback:not(:empty)");
@@ -130,6 +158,10 @@ export async function checkReadme({ browser, origin, cli, evidence, failures }) 
     await mobile.click("#reset");
     await ready(mobile);
     assert.equal(await mobile.textContent("#result"), plain);
+    await mobile.click("#roll-example");
+    await ready(mobile);
+    assert.match(await mobile.inputValue("#example-seed"), /^0x[0-9a-f]{16}$/);
+    await fits(mobile);
     await mobile.goto(url + "#guide");
     await mobile.goBack();
     assert.equal(mobile.url(), url);
@@ -163,5 +195,53 @@ export async function checkReadme({ browser, origin, cli, evidence, failures }) 
     await ready(fallback);
     assert.equal(await fallback.textContent("#result"), plain);
     await failure.close();
-    console.log("README: 25 CLI comparisons, Ghostty alignment, prompt, edits, reset, clipboard, mobile and static fallbacks passed");
+    console.log("README: 36 CLI comparisons, seeded routes and colors, native IR, Markdown/HTML previews, Ghostty alignment, prompt, edits, reset, clipboard, mobile and static fallbacks passed");
+}
+
+async function checkExamples(page, cli, ready) {
+    const replay = async seed => {
+        await page.fill("#example-seed", seed);
+        await page.click("#replay-example");
+        await ready(page);
+        assert.equal(await page.inputValue("#from"), "auto");
+        return [await page.inputValue("#source"), await page.inputValue("#to"), await page.textContent("#result")];
+    };
+    const original = await replay("42");
+    const rendered = execFileSync(resolve(cli, "../tsv-to-ansi-table"), [
+        "example", "--seed", "42", "--terminal-width", "2000", "--color", "never",
+    ], { stdio: "pipe" });
+    const tsv = (input, ...args) => execFileSync(cli, ["--to", "tsv", ...args], { input, encoding: "utf8" });
+    assert.equal(tsv(original[0]), tsv(rendered, "--allow-lossy"));
+    assert.deepEqual(await replay("0x2a"), original);
+    await page.click("#roll-example");
+    await ready(page);
+    const seed = await page.inputValue("#example-seed");
+    assert.match(seed, /^0x[0-9a-f]{16}$/);
+    const fresh = [await page.inputValue("#source"), await page.inputValue("#to"), await page.textContent("#result")];
+    assert.deepEqual(await replay(seed), fresh);
+    await page.fill("#example-seed", (2n ** 256n).toString());
+    await page.click("#replay-example");
+    await page.waitForSelector("#feedback:not(:empty)");
+    assert.match(await page.textContent("#feedback"), /seed/);
+    assert(await page.isDisabled("#copy"));
+
+    const coverage = await page.evaluate(async () => {
+        const { generate } = await import("./examples.mjs");
+        const { createEngine } = await import("./engine.mjs");
+        const engine = await createEngine(await (await fetch("./table.wasm")).arrayBuffer());
+        const routes = new Set(), colors = new Set();
+        for (let i = 0; i < 256; ++i) {
+            const { input, source, destination, jsonMode, color } = await generate(engine, { seed: String(i) });
+            const reply = engine.convert(input, { to: destination, allowLossy: true, width: 2000, jsonMode, color });
+            if (!reply.ok || reply.source !== source || source === destination) throw Error(i + " " + source + " -> " + destination + ": " + reply.error);
+            routes.add(source + "/" + destination);
+            if (source === "html" && destination === "ansi") {
+                const colored = input.includes("background-color");
+                if (colored !== new TextDecoder().decode(reply.bytes).includes("[48;2;")) throw Error("Color translation at " + i);
+                colors.add(colored);
+            }
+        }
+        return [routes.size, colors.size];
+    });
+    assert.deepEqual(coverage, [formats.length * (formats.length - 1), 2]);
 }

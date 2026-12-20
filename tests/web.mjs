@@ -32,8 +32,15 @@ try {
             if (event.target.id === "source-input") window.sourceEvents.push({ tag: event.target.tagName, value: event.target.value, data: event.data, inputType: event.inputType });
         }, true);
         window.transports = [];
+        window.lastConversion = null;
         const NativeWorker = window.Worker;
         window.Worker = class extends NativeWorker {
+            constructor(...args) {
+                super(...args);
+                this.addEventListener("message", ({ data }) => {
+                    if (data.kind === "convert" && data.ok) window.lastConversion = data;
+                });
+            }
             postMessage(data, ...rest) {
                 window.transports.push({ kind: data.kind, token: data.token, input: data.input, options: data.options });
                 return super.postMessage(data, ...rest);
@@ -47,11 +54,26 @@ try {
         if (!request.url().startsWith(origin + "/table/") || request.method() !== "GET" || request.postData() !== null || new URL(request.url()).search !== "") failures.push(`Unexpected network request: ${request.method()} ${request.url()}`);
     });
     await page.goto(origin + "/table/");
-    const convert = page.getByRole("button", { name: "Convert table" });
+    assert.equal(await page.locator(".convert").count(), 0);
     const input = page.locator("#source-input");
     const output = page.locator("#result-output");
-    async function ready() { await convert.waitFor(); await page.waitForFunction(() => !document.querySelector(".convert").disabled, { timeout: 10000 }); }
-    async function converted() { await ready(); await convert.click(); await page.waitForFunction(() => !document.querySelector(".copy").disabled); }
+    async function converted() {
+        await page.waitForFunction(() => {
+            const request = window.transports.at(-1);
+            const reply = window.lastConversion;
+            return request?.kind === "convert" && request.token === reply?.token &&
+                document.querySelector("#result-output").value === reply.display &&
+                document.querySelector(".copy:enabled");
+        });
+    }
+    // Elm schedules click-driven DOM updates on the next animation frame.
+    // Require the generator request before looking for its conversion.
+    async function generate(selector) {
+        const count = await page.evaluate(() => window.transports.length);
+        await page.click(selector);
+        await page.waitForFunction(index => window.transports[index]?.kind === "example", count);
+        await converted();
+    }
     async function copied() {
         const before = await page.evaluate(() => window.copied.length);
         await page.locator(".copy").click();
@@ -65,19 +87,47 @@ try {
     function native(input, from, to) {
         return execFileSync(cli, ["--from", from, "--to", to, ...(["ascii", "ansi"].includes(from) ? ["--allow-lossy"] : []), ...(["ascii", "ansi"].includes(to) ? ["--terminal-width", "80", "--color", "never"] : [])], { input, stdio: ["pipe", "pipe", "pipe"] });
     }
-    await ready();
+    await converted();
     assert.deepEqual(await page.locator("#output-format option").evaluateAll(nodes => nodes.map(node => node.value).sort()), [...formats].sort());
     assert.deepEqual(await page.locator("#source-format option").evaluateAll(nodes => nodes.map(node => node.value).sort()), ["auto", ...formats].sort());
     await converted();
     assert((await output.inputValue()).includes("| Name"));
+    assert.equal(await page.textContent("#rendered th:first-child"), "Name");
+    assert.match(await page.textContent("#native"), /T1.*Name/);
+    assert.equal(await page.locator("#ir-help a").last().getAttribute("href"), "https://github.com/pmarreck/printable_binary");
     await page.screenshot({ path: resolve(evidence, "desktop.png"), fullPage: true });
+    await input.fill(`┌──────┬─────────────┬───────┐
+│ Name │ Team        │ Score │
+├──────┼─────────────┼───────┤
+│ Alex │ Design      │    98 │
+│ Sam  │ Engineering │   100 │
+│ Yuki │ Research    │    95 │
+└──────┴─────────────┴───────┘`);
+    const accept = page.getByRole("checkbox", { name: "Accept possible loss" });
+    await page.waitForSelector(".lossy.waiting input");
+    assert.equal(await accept.evaluate(node => getComputedStyle(node).animationName), "attention");
+    assert(await page.locator(".copy").isDisabled());
+    assert.equal(await output.inputValue(), "");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await accept.evaluate(node => getComputedStyle(node).animationName), "none");
+    assert.match(await page.textContent(".lossy.waiting"), /Check this box to convert/);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await accept.check();
+    await converted();
+    assert.equal(await page.locator(".lossy.waiting").count(), 0);
+    assert.match(await page.textContent(".fingerprint"), /ANSI/);
+    assert.match(await output.inputValue(), /Sam.*Engineering.*100/);
+    assert.match(await page.textContent("#result-warnings"), /padding/);
+    await page.selectOption("#output-format", "csv");
+    await converted();
+    assert.equal(await copied(), "Name,Team,Score\nAlex,Design,98\nSam,Engineering,100\nYuki,Research,95\n");
     let cases = 0;
     for (const from of formats) {
         const source = decoder.decode(native(csv, "csv", from));
         await page.locator("#source-format").selectOption("auto");
         await input.fill(source);
         await page.waitForFunction(name => document.querySelector(".fingerprint").textContent.toLowerCase().startsWith(name), from);
-        if (["ascii", "ansi"].includes(from)) await page.getByRole("checkbox", { name: "Accept possible loss" }).check();
+        if (["ascii", "ansi"].includes(from)) await accept.check();
         for (const to of formats) {
             await page.locator("#output-format").selectOption(to);
             await converted();
@@ -98,6 +148,10 @@ try {
     assert.deepEqual(encoder.encode(htmlRaw), new Uint8Array(native(coloredHtml, "html", "html")));
     assert((await output.inputValue()).includes("<table"));
     assert.equal(await page.locator("img").count(), 0, "HTML output must remain inert");
+    assert.equal(await page.textContent("#rendered td"), '<img src=x onerror=alert(1)>&copy;');
+    assert.deepEqual(await page.locator("#rendered td").evaluate(cell => [cell.style.color, cell.style.backgroundColor]),
+        ["rgb(255, 136, 0)", "rgb(17, 34, 51)"]);
+    assert.match(await page.textContent("#native"), /T2/);
     const htmlDownloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download result" }).click();
     const htmlDownload = await htmlDownloadPromise;
@@ -117,8 +171,8 @@ try {
     await page.screenshot({ path: resolve(evidence, "html-colors.png"), fullPage: true });
     // Both warning bits survive transport together and do not disable copying.
     await page.locator("#source-format").selectOption("ansi");
-    await page.getByRole("checkbox", { name: "Accept possible loss" }).check();
     await input.fill('+----+\n| \x1b[31mA\x1b[32mB\x1b[0m |\n+----+\n');
+    await accept.check();
     await converted();
     assert.match(await page.locator("#result-warnings").innerText(), /mixed|different|first visible/i);
     assert.doesNotMatch(await page.locator("#result-warnings").innerText(), /discard/i);
@@ -153,7 +207,6 @@ try {
     await page.screenshot({ path: resolve(evidence, "ndjson.png"), fullPage: true });
     await page.locator("#json-row-form").selectOption("keys");
     await page.locator("#header-mode").selectOption("data");
-    await ready(); await convert.click();
     await page.getByRole("alert").waitFor();
     assert((await page.getByRole("alert").innerText()).includes("--keys requires header data"));
     assert(await page.locator(".copy").isDisabled());
@@ -198,7 +251,7 @@ try {
     await page.locator("#source-format").selectOption("auto");
     await input.fill("single\ncolumn\n");
     await page.getByRole("alert").waitFor();
-    assert(await convert.isDisabled());
+    assert(await page.locator('.copy').isDisabled());
     await page.locator("#source-format").selectOption("csv");
     await converted();
     assert(!(await page.getByRole("alert").count()));
@@ -229,6 +282,21 @@ try {
     await converted();
     assert((await output.inputValue()).includes("</textarea><img"));
     assert.equal(await page.locator("img").count(), 0);
+    await page.selectOption("#source-format", "auto");
+    await input.fill("┌───┬───┐\n│ a ! b │\n└───┴───┘\n");
+    await page.getByRole("alert").waitFor();
+    assert.match(await page.getByRole("alert").innerText(), /┌.*┬.*│.*CLI.*--visual-glyphs/);
+    assert(await page.locator(".copy").isDisabled());
+    await page.fill("#example-seed", "42");
+    await generate("#replay-example");
+    assert.equal(await page.inputValue("#source-format"), "auto");
+    assert.match(await input.inputValue(), /quarterly optimism/);
+    const replay = [await input.inputValue(), await page.inputValue("#output-format"), await copied()];
+    await generate("#roll-example");
+    assert.match(await page.inputValue("#example-seed"), /^0x[0-9a-f]{16}$/);
+    await page.fill("#example-seed", "42");
+    await generate("#replay-example");
+    assert.deepEqual([await input.inputValue(), await page.inputValue("#output-format"), await copied()], replay);
     await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error("blocked"); }; });
     await page.locator(".copy").click();
     await page.getByRole("alert").waitFor();
@@ -238,22 +306,17 @@ try {
     const mobilePage = await mobile.newPage();
     mobilePage.on("pageerror", error => failures.push(String(error)));
     await mobilePage.goto(origin + "/table/");
-    await mobilePage.waitForFunction(() => !document.querySelector(".convert").disabled);
-    await mobilePage.locator(".convert").click();
     await mobilePage.waitForFunction(() => !document.querySelector(".copy").disabled);
     assert((await mobilePage.locator("#result-output").inputValue()).includes("| Name"));
     assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile page overflows horizontally");
     await mobilePage.screenshot({ path: resolve(evidence, "mobile.png"), fullPage: true });
     await mobilePage.locator("#output-format").selectOption("ndjson");
     await mobilePage.locator("#json-row-form").selectOption("arrays");
-    await mobilePage.waitForFunction(() => !document.querySelector(".convert").disabled);
-    await mobilePage.locator(".convert").click();
     await mobilePage.waitForFunction(() => !document.querySelector(".copy").disabled);
     assert((await mobilePage.locator("#result-output").inputValue()).startsWith('["Name","Team","Score"]\n'));
     assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile JSON controls overflow horizontally");
     await mobilePage.screenshot({ path: resolve(evidence, "mobile-ndjson.png"), fullPage: true });
     await mobilePage.locator("#output-format").selectOption("html");
-    await mobilePage.locator(".convert").click();
     await mobilePage.waitForFunction(() => !document.querySelector(".copy").disabled);
     assert((await mobilePage.locator("#result-output").inputValue()).includes("<table"));
     assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile HTML output overflows horizontally");

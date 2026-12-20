@@ -4,7 +4,7 @@ import Dict
 import Html as H exposing (Html)
 import Html.Attributes as A
 import Html.Events as E
-import Types exposing (Column, Format(..), Model, Msg(..), Setting(..), Toggle(..), canConvert, effectiveSource, formatLabel, formatName, names, visual)
+import Types exposing (Cell, Column, ConversionResult, Format(..), Model, Msg(..), Setting(..), Toggle(..), effectiveSource, formatLabel, formatName, names, visual)
 
 
 select : String -> String -> String -> List ( String, String ) -> (String -> Msg) -> Bool -> Html Msg
@@ -58,6 +58,10 @@ view model =
         hasResult =
             model.result /= Nothing && not model.busy
 
+        blocked : Bool
+        blocked =
+            visual model.detected && not model.lossy && not model.inspecting && model.error == ""
+
         detected : String
         detected =
             if not model.ready then
@@ -84,21 +88,12 @@ view model =
                     ]
                 , H.div [ A.class "privacy" ] [ H.span [ A.class "status-dot" ] [], H.text "Your data stays on this device" ]
                 ]
-            , H.form [ E.onSubmit Convert, A.class "converter" ]
+            , H.div [ A.class "converter" ]
                 [ H.div [ A.class "conversion-bar" ]
                     [ select "source-format" "Input format" sourceName (( "auto", "Auto-detect" ) :: choices) SetSource False
                     , H.span [ A.class "direction", A.attribute "aria-hidden" "true" ] [ H.text "→" ]
                     , select "output-format" "Output format" (formatName model.destination) choices SetDestination False
-                    , H.button [ A.type_ "submit", A.class "primary convert", A.disabled (not (canConvert model)) ]
-                        [ H.text
-                            (if model.busy then
-                                "Converting…"
-
-                             else
-                                "Convert table"
-                            )
-                        , H.span [ A.attribute "aria-hidden" "true" ] [ H.text " ↗" ]
-                        ]
+                    , examples model
                     ]
                 , H.div [ A.class "workspace" ]
                     [ H.section [ A.class "editor-card" ]
@@ -112,7 +107,15 @@ view model =
                         ]
                     , H.section [ A.class "editor-card result-card" ]
                         [ H.div [ A.class "card-heading" ]
-                            [ H.h2 [] [ H.text "Result" ]
+                            [ H.h2 []
+                                [ H.text
+                                    (if model.destination == Markdown || model.destination == Html then
+                                        formatLabel model.destination ++ " source"
+
+                                     else
+                                        "Result"
+                                    )
+                                ]
                             , H.div [ A.class "result-actions" ]
                                 [ H.button [ A.type_ "button", A.class "download", A.disabled (not hasResult), E.onClick Download, A.title "Download the original output bytes", A.attribute "aria-label" "Download result" ] [ H.text "↓" ]
                                 , H.button [ A.type_ "button", A.class "copy", A.disabled (not hasResult), E.onClick Copy ]
@@ -129,8 +132,34 @@ view model =
                                     ]
                                 ]
                             ]
+                        , if visual model.detected then
+                            H.div [ A.classList [ ( "lossy", True ), ( "waiting", blocked ) ] ]
+                                [ check "Accept possible loss from visual input" model.lossy Lossy
+                                , if blocked then
+                                    H.p [ A.attribute "role" "status" ] [ H.text "Check this box to convert. Padding is removed and text may already be clipped." ]
+
+                                  else
+                                    H.text ""
+                                ]
+
+                          else
+                            H.text ""
                         , H.label [ A.for "result-output", A.class "sr-only" ] [ H.text "Converted table" ]
-                        , H.textarea [ A.id "result-output", A.value output, A.readonly True, A.spellcheck False, A.attribute "wrap" "off", A.placeholder "Your converted table appears here." ] []
+                        , H.textarea
+                            [ A.id "result-output"
+                            , A.value output
+                            , A.readonly True
+                            , A.spellcheck False
+                            , A.attribute "wrap" "off"
+                            , A.placeholder
+                                (if blocked then
+                                    "Waiting for your approval above."
+
+                                 else
+                                    "Your converted table appears here."
+                                )
+                            ]
+                            []
                         , H.div [ A.class "editor-footer", A.attribute "aria-live" "polite" ]
                             [ H.span []
                                 [ H.text
@@ -160,9 +189,15 @@ view model =
 
                     Nothing ->
                         H.text ""
-                , if model.destination == Ir then
+                , case model.result of
+                    Nothing ->
+                        H.text ""
+
+                    Just result ->
+                        preview result
+                , if hasResult || model.destination == Ir then
                     H.aside [ A.id "ir-help", A.class "ir-notice" ]
-                        [ H.strong [] [ H.text "IR preview and download" ]
+                        [ H.strong [] [ H.text "Native intermediate format (IR)" ]
                         , H.p []
                             [ H.text "T1 carries table data. T2 adds metadata such as foreground and background colors. "
                             , H.a [ A.href "https://github.com/pmarreck/table/blob/yolo/docs/intermediate-format.md" ] [ H.text "Read the IR format specification" ]
@@ -170,13 +205,22 @@ view model =
                             ]
                         , H.p []
                             [ H.text "The preview shows control bytes as "
-                            , H.a [ A.href "https://github.com/pmarreck/printable_binary" ] [ H.text "printable-binary" ]
-                            , H.text " glyphs. Copy and Download use the original IR. Download the .ir file if you need exact bytes across applications."
+                            , H.a [ A.href "https://github.com/pmarreck/printable_binary" ] [ H.text "printable_binary" ]
+                            , H.text " glyphs. Select IR as the output to copy or download the original bytes."
                             ]
+                        , if model.destination == Ir then
+                            H.text ""
+
+                          else
+                            H.pre [ A.id "native" ]
+                                [ H.text (Maybe.withDefault "" (Maybe.map .native model.result))
+                                ]
                         , H.div [ A.id "ir-legend", A.class "ir-legend" ] [ H.text model.legend ]
                         ]
 
-                  else if model.destination == Ansi then
+                  else
+                    H.text ""
+                , if model.destination == Ansi then
                     H.p [ A.class "hint output-note" ] [ H.text "The preview makes ANSI escape codes visible. Copy and download retain the original styling codes." ]
 
                   else
@@ -198,11 +242,6 @@ view model =
                         [ ( "header", "First row is a header" ), ( "data", "All rows are data" ) ]
                         (\s -> SetToggle Header (s == "header"))
                         (effectiveSource model /= Just Csv && effectiveSource model /= Just Tsv && effectiveSource model /= Just Ndjson)
-                    , if visual (effectiveSource model) then
-                        H.div [ A.class "lossy" ] [ check "Accept possible loss from visual input" model.lossy Lossy, H.p [ A.class "hint" ] [ H.text "Rendered tables may already be clipped, padded or sanitized." ] ]
-
-                      else
-                        H.text ""
                     ]
                 , if effectiveSource model == Just Ndjson then
                     H.p [ A.class "hint output-note" ] [ H.text "Object keys supply headers. For array input, choose whether the first row contains headers." ]
@@ -347,3 +386,50 @@ columnsView model =
           else
             H.text ""
         ]
+
+
+examples : Model -> Html Msg
+examples model =
+    H.div [ A.class "examples" ]
+        [ H.form [ A.class "example-actions", E.onSubmit (Generate False) ]
+            [ H.button [ A.class "primary", A.type_ "button", E.onClick (Generate True), A.disabled (not model.ready), A.id "roll-example", A.title "Replace the input and choose two different formats" ] [ H.text "Roll" ]
+            , H.label [ A.for "example-seed" ] [ H.text "Seed" ]
+            , H.input [ A.id "example-seed", A.value model.seed, E.onInput EditSeed, A.maxlength 80, A.spellcheck False, A.autocomplete False ] []
+            , H.button [ A.id "replay-example", A.type_ "submit", A.disabled (not model.ready) ] [ H.text "Replay" ]
+            ]
+        , H.small []
+            [ H.text "Randomization chosen by the csprng "
+            , H.a [ A.href "https://github.com/pmarreck/random" ] [ H.text "random" ]
+            , H.text " project."
+            ]
+        ]
+
+
+preview : ConversionResult -> Html Msg
+preview result =
+    let
+        cell : Cell -> Html Msg
+        cell value =
+            (if value.header then
+                H.th
+
+             else
+                H.td
+            )
+                [ A.style "color" value.foreground, A.style "background-color" value.background ]
+                [ H.text value.text ]
+    in
+    if List.isEmpty result.rendered then
+        H.text ""
+
+    else
+        H.section [ A.class "preview" ]
+            [ H.h2 [] [ H.text "Rendered" ]
+            , H.table [ A.id "rendered" ]
+                [ H.tbody [] (List.map (\row -> H.tr [] (List.map cell row)) result.rendered) ]
+            , if List.length result.rendered == 40 then
+                H.small [] [ H.text "Showing up to 40 rows." ]
+
+              else
+                H.text ""
+            ]

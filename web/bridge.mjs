@@ -1,10 +1,11 @@
+import { previewRows } from "./presentation.mjs";
 const app = Elm.Main.init({ node: document.getElementById("app"), flags: "@TABLE_BUILD_REVISION@" });
 let worker;
 let version = 1;
 let rawResult = null;
 let timer;
 const emptyReply = (kind, token, values = {}) => ({ kind, token, ok: false, source: "auto", rows: 0, columns: 0, display: "", error: "", warning: "", bytes: 0, ...values });
-const send = value => app.ports.fromEngine.send(value);
+const send = value => app.ports.fromEngine.send({ example: null, native: "", ...value, rendered: previewRows(value.rendered) });
 function startWorker() {
     worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }) => {
@@ -51,8 +52,9 @@ app.ports.toEngine.subscribe(request => {
         }
         return;
     }
-    if (request.kind === "inspect" || request.kind === "convert") {
+    if (["inspect", "convert", "example"].includes(request.kind)) {
         version = request.token;
+        if (request.kind === "example") rawResult = null;
         if (request.kind === "convert") { rawResult = null; pendingFormat = request.options.to; }
         clearTimeout(timer);
         timer = setTimeout(() => {

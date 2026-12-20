@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>table · Interactive README</title>
-  <meta name="description" content="Edit a table, see the aligned result and copy its command. Try CSV, TSV, JSON Lines, Markdown and ANSI in your browser.">
+  <meta name="description" content="Edit a table, see the aligned result and copy its command. Try CSV, TSV, JSON Lines, Markdown, HTML and ANSI in your browser.">
   <meta name="theme-color" content="#f8f8f2">
   <link rel="canonical" href="https://pmarreck.github.io/table/README.html">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
@@ -36,6 +36,15 @@
 <main>
   <h1>Paste rows. <em>Pick a format.</em></h1>
   <div class="lead">@@LEAD@@</div>
+  <div class="examples">
+    <div class="example-actions">
+      <button id="roll-example" disabled title="Generate a new table and choose different formats">Roll</button>
+      <label for="example-seed">Seed</label>
+      <input id="example-seed" value="42" maxlength="80" autocomplete="off" spellcheck="false" disabled>
+      <button id="replay-example" disabled>Replay</button>
+    </div>
+    <small>Randomization chosen by the csprng <a href="https://github.com/pmarreck/random">random</a> project.</small>
+  </div>
   <section id="demo" aria-label="Interactive example">
     <div class="pane editor">
       <div class="bar">
@@ -52,7 +61,7 @@
     </div>
     <div class="pane terminal">
       <div class="bar">
-        <label for="to">Output</label>
+        <label id="output-label" for="to">Output</label>
         <select id="to" disabled>@@TO@@</select>
         <button id="copy" disabled>Copy result</button>
       </div>
@@ -74,9 +83,21 @@
     <span id="mode">Example output</span>
     <span id="warning">Terminal tables may clip, pad or replace text.</span>
   </div>
+  <section class="preview" hidden>
+    <h2>Rendered</h2>
+    <table id="rendered"></table>
+    <small>Up to 40 rows shown.</small>
+  </section>
+  <section id="intermediate" hidden>
+    <h2>Native intermediate format (IR)</h2>
+    <p>Every format maps to <a href="https://github.com/pmarreck/table/blob/yolo/docs/intermediate-format.md">table’s native format</a>. T1 stores the rows and cells. T2 also stores colors. <a href="https://github.com/pmarreck/printable_binary">printable_binary</a> makes the control characters visible here.</p>
+    <pre id="native" tabindex="0"></pre>
+    <code id="legend"></code>
+  </section>
   <noscript>Enable JavaScript and WebAssembly to edit this example. The commands below work in a shell.</noscript>
   <details>
     <summary>How the demo works</summary>
+    <p>Roll replaces the input with a new table and picks two different formats. Replay uses the seed above to reproduce the rows, colors and both formats. Try seed 50 for HTML to ANSI with colors, or 93 without. The rows come from <code>tsv-to-ansi-table example --seed 42</code> with your chosen seed. Repeated headers use JSON Lines arrays.</p>
     <p>The input box supplies standard input. The prompt accepts one destination name.
     Conversions run in a WebAssembly worker on your device. Ghostty displays ANSI colors.
     Copy result includes the original color codes. No files, shell, uploads or saved history are involved.</p>

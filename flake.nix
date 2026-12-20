@@ -439,6 +439,7 @@ EOF
       wasm-renderer = wasm.renderObject;
       wasm-check = wasm.rust;
       web = web.site;
+      web-examples = web.examples;
       web-check = web.check;
       web-quality = web.quality;
       web-formatter = pkgs.elmPackages.elm-format;

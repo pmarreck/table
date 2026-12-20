@@ -1,5 +1,6 @@
 { pkgs, renderer, wasm, unicodeSource, coreDeps, nativeCli, buildInfo, buildLabel }:
 let
+  examples = import ./readme/examples.nix { inherit pkgs renderer; };
   printableBinary = renderer.inputs.performance-profiling.inputs.printable-binary;
   elmDeps = import ./elm-deps.nix;
   fetchElm = import ./nix/elm-home.nix {
@@ -33,10 +34,11 @@ let
       runHook postBuild
     '';
     installPhase = ''
-      cp index.html style.css favicon.svg engine.mjs worker.mjs bridge.mjs presentation.mjs "$out/"
+      cp index.html favicon.svg engine.mjs worker.mjs bridge.mjs presentation.mjs "$out/"
       substituteInPlace "$out/bridge.mjs" --replace-fail '@TABLE_BUILD_REVISION@' '${buildLabel}'
       cp ${buildInfo} "$out/BUILD-INFO.json"
       cp ${wasm.${implementation}}/table-${implementation}.wasm "$out/table.wasm"
+      cp ${examples}/examples.wasm "$out/"
       cp ${printableBinary}/js/printable_binary.js "$out/printable-binary.mjs"
       cp ${printableBinary}/character_map.txt "$out/"
       touch "$out/.nojekyll"
@@ -44,6 +46,8 @@ let
         cat ${../LICENSE}
         printf '\n===== Pinned table renderer =====\n'
         cat ${renderer}/LICENSE
+        printf '\n===== random =====\n'
+        cat ${renderer.inputs.random}/LICENSE
         printf '\n===== printable-binary =====\n'
         cat ${printableBinary}/LICENSE
         printf '\n===== utf8proc / Unicode =====\n'
@@ -96,4 +100,4 @@ let
       exec node ${../scripts/wasm-benchmark.mjs} "$@"
     '';
   };
-in { inherit site check benchmark quality; }
+in { inherit site check benchmark quality examples; }

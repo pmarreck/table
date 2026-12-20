@@ -1,6 +1,6 @@
 import { createEngine } from "./engine.mjs";
 import PrintableBinary from "./printable-binary.mjs";
-import { visibleOutput, irLegend } from "./presentation.mjs";
+import { visibleOutput, irLegend, borderHint } from "./presentation.mjs";
 
 const reply = (kind, token, values = {}) => ({ kind, token, ok: false, source: "auto", rows: 0, columns: 0, display: "", error: "", warning: "", bytes: 0, ...values });
 let engine;
@@ -28,14 +28,41 @@ const ready = (async () => {
 ready.catch(error => postMessage(reply("ready", 0, { error: message(error) })));
 self.onmessage = async ({ data }) => {
     const { kind, token, input, options } = data;
-    if (kind !== "inspect" && kind !== "convert") return;
+    if (kind !== "inspect" && kind !== "convert" && kind !== "example") return;
     try {
         await ready;
+        if (kind === "example") {
+            const { generate } = await import("./examples.mjs");
+            const example = await generate(engine, data);
+            postMessage(reply(kind, token, { ok: true, example }));
+            return;
+        }
         const result = engine.convert(input, options, kind === "inspect");
         const values = { ok: result.ok, source: result.source, rows: result.rows, columns: result.columns, error: result.error ? message(result.error) : "" };
+        if (!result.ok && (result.source === "auto" || kind === "inspect")) {
+            const hint = borderHint(input, options);
+            if (hint) values.error = hint + " " + values.error;
+        }
         if (result.ok && kind === "convert") {
             values.display = visibleOutput(result.bytes, options.to, printer);
+            values.legend = irLegend(printer);
+            // Keep the raw conversion independent of the bounded previews.
+            // Parse the emitted Markdown/ANSI, including any clipping or loss.
+            const ir = options.to === "ir" ? result : engine.convert(input, { ...options, to: "ir" });
+            if (ir.ok) {
+                let end = Math.min(ir.bytes.length, 65536);
+                while ((ir.bytes[end] & 0xc0) === 0x80) end--;
+                values.native = visibleOutput(ir.bytes.subarray(0, end), "ir", printer) +
+                    (end < ir.bytes.length ? "\n… Preview limited to 64 KiB" : "");
+            }
+            if (["markdown", "html", "ansi"].includes(options.to) && result.bytes.length <= 262144 &&
+                result.columns <= 128 && result.rows * result.columns <= 5000 && !(options.to === "ansi" && options.plain)) {
+                const html = options.to === "html" ? result :
+                    engine.convert(result.bytes, { from: options.to, to: "html", allowLossy: true });
+                if (html.ok) values.rendered = new TextDecoder().decode(html.bytes);
+            }
             const warnings = [];
+            if (["ascii", "ansi"].includes(result.source)) warnings.push("Boxed input loses padding and may already be clipped.");
             if (result.warnings & 1) warnings.push("Color data was discarded.");
             if (result.warnings & 2) warnings.push("Cells with mixed ANSI colors use their first visible color.");
             values.warning = warnings.join(" ");
