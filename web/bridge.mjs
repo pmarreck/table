@@ -1,67 +1,129 @@
 import { previewRows } from "./presentation.mjs";
-const app = Elm.Main.init({ node: document.getElementById("app"), flags: "@TABLE_BUILD_REVISION@" });
-let worker;
-let version = 1;
-let rawResult = null;
-let timer;
-const emptyReply = (kind, token, values = {}) => ({ kind, token, ok: false, source: "auto", rows: 0, columns: 0, display: "", error: "", warning: "", bytes: 0, ...values });
-const send = value => app.ports.fromEngine.send({ example: null, native: "", ...value, rendered: previewRows(value.rendered) });
-function startWorker() {
-    worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
-    worker.onmessage = ({ data }) => {
-        if (data.kind === "ready") { send(data); return; }
-        if (data.token !== version) return;
-        clearTimeout(timer);
-        if (data.kind === "convert") {
-            rawResult = data.ok ? { token: data.token, bytes: data.raw, format: data.format ?? pendingFormat } : null;
-        }
-        const { raw, ...reply } = data;
-        send(reply);
-    };
-    worker.onerror = () => {
-        clearTimeout(timer);
-        send(emptyReply("ready", 0, { error: "The conversion engine could not start. Reload to try again." }));
-    };
+
+const samples = document.getElementById("samples")?.dataset.rows ?? null;
+if (samples !== null) await import("./terminal.mjs").catch(() => null);
+const flags = { revision: "@TABLE_BUILD_REVISION@", samples, preview: document.getElementById("result")?.textContent ?? "" };
+const { ports } = Elm.Main.init({ node: document.getElementById("app"), flags });
+let worker, pending, timer, result;
+let version = 0;
+const send = reply => ports.fromEngine.send(reply);
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function cancel() {
+    clearTimeout(timer);
+    worker?.terminate();
+    worker = pending = undefined;
 }
-let pendingFormat = "csv";
-startWorker();
-app.ports.toEngine.subscribe(request => {
-    if (request.kind === "invalidate") {
-        version = request.token;
-        rawResult = null;
-        return;
+
+function unavailable(error) {
+    cancel();
+    send({ kind: "ready", token: version, ok: false, error });
+}
+
+// The worker owns the WASM instance. A superseded in-flight job loses both
+// its instance and its reply channel. Completed instances can be reused.
+function run(request) {
+    pending = request;
+    timer = setTimeout(() => {
+        cancel();
+        send({ kind: request.kind === "start" ? "ready" : request.kind, token: request.token,
+            ok: false, error: "The worker took too long. Reset or try a smaller table." });
+    }, 8000);
+    try {
+        if (!worker) {
+            const current = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+            worker = current;
+            current.onerror = current.onmessageerror = () => {
+                if (worker === current) unavailable("The engine could not start. Reset to try again.");
+            };
+            current.onmessage = ({ data }) => {
+                if (worker !== current || !pending) return;
+                if (data?.kind === "ready") {
+                    if (!data.ok) return unavailable(data.error || "The engine could not load.");
+                    if (pending.kind !== "start") return;
+                    clearTimeout(timer);
+                    pending = undefined;
+                    send({ ...data, token: version });
+                    if (samples && !location.hash && document.activeElement === document.body &&
+                        matchMedia("(min-width: 851px) and (pointer: fine)").matches) {
+                        requestAnimationFrame(() => {
+                            if (document.activeElement === document.body && !location.hash)
+                                document.getElementById("target")?.focus({ preventScroll: true });
+                        });
+                    }
+                    return;
+                }
+                if (data?.token !== version || data.kind !== pending.kind)
+                    return unavailable("Unexpected conversion response. Reset to try again.");
+                clearTimeout(timer);
+                const { raw, ...reply } = data;
+                if (data.kind === "convert" && data.ok) {
+                    if (!(raw instanceof Uint8Array) || data.bytes !== raw.length)
+                        return unavailable("Invalid output bytes. Reset to try again.");
+                    result = { bytes: raw, format: pending.options.to };
+                    try { reply.rendered = previewRows(data.rendered); }
+                    catch { return unavailable("Invalid preview. Reset to try again."); }
+                }
+                pending = undefined;
+                send(reply);
+            };
+        }
+        if (request.kind !== "start") worker.postMessage(request);
+    } catch { unavailable("Web workers are unavailable. Reset to try again."); }
+}
+
+async function readFile({ file, guide, token, kind }) {
+    try {
+        if (!(file instanceof File)) throw Error("Select a local file.");
+        if (guide && file.size > 16384) throw Error("The demo accepts up to 16 KiB. Try the full converter.");
+        if (file.size > 8 * 1024 * 1024) throw Error("Input must be no larger than 8 MiB.");
+        const input = decoder.decode(await file.arrayBuffer());
+        if (version === token) send({ token, kind, ok: true, input });
+    } catch (error) {
+        send({ token, kind, ok: false, error: error instanceof TypeError ? "Select a UTF-8 table." : error.message });
     }
-    if (request.kind === "copy" || request.kind === "download") {
-        if (!rawResult || rawResult.token !== request.token) return;
-        const captured = rawResult;
-        if (request.kind === "copy") {
-            // Called directly from the click handler to retain browser activation.
-            const failed = () => send(emptyReply("copy", captured.token, { error: "Clipboard access was blocked. Use Download to save the original output." }));
-            try {
-                const operation = navigator.clipboard.writeText(new TextDecoder("utf-8", { fatal: true }).decode(captured.bytes));
-                Promise.resolve(operation).then(() => send(emptyReply("copy", captured.token, { ok: true })), failed);
-            } catch { failed(); }
+}
+
+async function save({ kind, token, command }) {
+    if (version !== token || !result) return;
+    try {
+        if (kind === "copy") {
+            await navigator.clipboard.writeText(command ?? decoder.decode(result.bytes));
+            send({ token, kind, ok: true, label: command ? "Command copied" : "Copied!" });
         } else {
             const extensions = { csv: "csv", tsv: "tsv", markdown: "md", ascii: "txt", ansi: "ansi", ir: "ir", ndjson: "jsonl", html: "html" };
-            const url = URL.createObjectURL(new Blob([captured.bytes], { type: "application/octet-stream" }));
+            const url = URL.createObjectURL(new Blob([result.bytes], { type: "application/octet-stream" }));
             const link = document.createElement("a");
-            link.href = url; link.download = `table.${extensions[captured.format]}`;
-            document.body.append(link); link.click(); link.remove();
+            link.href = url;
+            link.download = "table." + extensions[result.format];
+            link.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
-            send(emptyReply("download", captured.token, { ok: true }));
+            send({ token, kind, ok: true });
         }
-        return;
+    } catch {
+        send({ token, kind, ok: false, error: kind === "copy"
+            ? "Clipboard access was blocked. Use Download in the full converter to save the original output."
+            : "Download failed. Check your browser settings." });
     }
-    if (["inspect", "convert", "example"].includes(request.kind)) {
-        version = request.token;
-        if (request.kind === "example") rawResult = null;
-        if (request.kind === "convert") { rawResult = null; pendingFormat = request.options.to; }
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-            worker.terminate(); rawResult = null;
-            send(emptyReply(request.kind, request.token, { error: "This conversion took too long. Try a smaller table." }));
-            startWorker();
-        }, 8000);
-        worker.postMessage(request);
-    }
+}
+
+function dispatch(request) {
+    if (request.kind === "copy" || request.kind === "download") return save(request);
+    if (request.token < version) return;
+    version = request.token;
+    result = undefined;
+    if (pending || request.kind === "start") cancel();
+    if (request.kind === "invalidate") return;
+    if (request.kind === "file") return readFile(request);
+    run(request);
+}
+ports.toEngine.subscribe(dispatch);
+window.addEventListener("pagehide", event => {
+    if (!event.persisted) {
+        ports.toEngine.unsubscribe(dispatch);
+        cancel();
+    } else if (pending) {
+        cancel();
+        send({ token: version, kind: "ready", ok: false, error: "Conversion interrupted. Reset to try again." });
+    } else cancel();
 });

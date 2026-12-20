@@ -43,3 +43,22 @@ export function paint(host, ghostty, ansi, lines, cols) {
         vt.free();
     }
 }
+
+// Elm owns the transcript and the host. Only this element paints its cells.
+// This is an output device. It has no input listeners, focus or cursor.
+const terminal = loadTerminal().catch(() => null);
+customElements.define("table-output", class extends HTMLElement {
+    async setOutput(ansi) {
+        this.replaceChildren();
+        this.current = ansi;
+        if (!ansi) return;
+        const vt = await terminal;
+        if (!vt || !this.isConnected || this.current !== ansi) return;
+        const text = ansi.replace(/\x1b\[[\d;]*m/g, "");
+        try {
+            paint(this, vt, ansi, text.split("\n").length, text.indexOf("\n"));
+            if (this.innerText !== text) this.replaceChildren();
+        } catch { this.replaceChildren(); }
+    }
+    set ansi(value) { this.setOutput(value); }
+});

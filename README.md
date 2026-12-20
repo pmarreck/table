@@ -78,10 +78,16 @@ Run `./bm` for all four CLIs or `./bm-web` for browser measurements.
 ### Online converter
 
 The [converter](https://pmarreck.github.io/table/) detects and converts
-tables locally in WebAssembly. Paste up to 8 MiB or roll the dice for a
+tables locally in WebAssembly. Paste or open up to 8 MiB of UTF-8 text. Roll the dice for a
 seeded example. Try seed `42` for some quarterly optimism. Change the
 destination to see the result update. Markdown and HTML include both
 source and rendered views. Download IR to preserve the exact control bytes.
+
+The [interactive README](https://pmarreck.github.io/table/README.html)
+uses the same Elm app and conversion engine. Edit the command below the
+table, for example `table --jsonl --arrays`, and press Enter. The guide
+accepts 16 KiB and shows the first 40 lines. Copy result keeps every row.
+Both pages work locally without uploading your input.
 
 A [warmed Chromium benchmark](docs/usage.md#online-converter) converted
 4,096 three-column CSV rows to TSV in **1.14 ms** median with Rust WASM

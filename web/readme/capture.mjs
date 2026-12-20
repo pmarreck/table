@@ -29,8 +29,8 @@ try {
         await logo.decode();
         canvas.getContext("2d").drawImage(logo, 0, 0, 180, 180);
         const terminal = document.querySelector("#tty");
-        const command = document.querySelector("#command");
-        command.textContent = "$ " + command.textContent;
+        const command = document.createElement("code");
+        command.textContent = "$ " + document.querySelector("#command").value;
         command.style.cssText = 'color:#ffe50a;font:36px "Berkeley Mono",monospace';
         terminal.style.fontSize = "46px";
         document.body.replaceChildren(command, terminal);

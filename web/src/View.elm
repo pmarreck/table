@@ -1,10 +1,11 @@
-module View exposing (view)
+module View exposing (click, examples, fileChooser, licenses, preview, submit, view)
 
 import Dict
 import Html as H exposing (Html)
 import Html.Attributes as A
 import Html.Events as E
-import Types exposing (Cell, Column, ConversionResult, Format(..), Model, Msg(..), Setting(..), Toggle(..), effectiveSource, formatLabel, formatName, names, visual)
+import Json.Decode as D
+import Types exposing (Cell, Column, ConversionResult, Format(..), Model, Msg(..), Phase(..), Setting(..), Toggle(..), available, effectiveSource, errorText, formatLabel, formatName, names, visual, working)
 
 
 select : String -> String -> String -> List ( String, String ) -> (String -> Msg) -> Bool -> Html Msg
@@ -52,22 +53,28 @@ view model =
 
         output : String
         output =
-            model.result |> Maybe.map .display |> Maybe.withDefault ""
+            Types.output model |> Maybe.map .display |> Maybe.withDefault ""
 
         hasResult : Bool
         hasResult =
-            model.result /= Nothing && not model.busy
+            Types.output model /= Nothing
 
         blocked : Bool
         blocked =
-            visual model.detected && not model.lossy && not model.inspecting && model.error == ""
+            model.phase == Approval
 
         detected : String
         detected =
-            if not model.ready then
+            if model.phase == Canceled then
+                "Canceled"
+
+            else if model.phase == Loading then
                 "Loading converter…"
 
-            else if model.inspecting then
+            else if not (available model) then
+                "Converter unavailable"
+
+            else if working model then
                 "Checking input…"
 
             else
@@ -101,7 +108,19 @@ view model =
                         , H.label [ A.for "source-input", A.class "sr-only" ] [ H.text "Source table" ]
                         , H.textarea [ A.id "source-input", A.value model.input, E.onInput EditInput, A.spellcheck False, A.attribute "wrap" "off", A.attribute "autocapitalize" "off", A.placeholder "Paste a table here…" ] []
                         , H.div [ A.class "editor-footer" ]
-                            [ H.div [ A.class "text-actions" ] [ H.button [ A.type_ "button", E.onClick Example ] [ H.text "Load example" ], H.button [ A.type_ "button", E.onClick Clear ] [ H.text "Clear" ] ]
+                            [ H.div [ A.class "text-actions" ]
+                                [ H.button [ A.type_ "button", click Example ]
+                                    [ H.text
+                                        (if available model then
+                                            "Load example"
+
+                                         else
+                                            "Reset & retry"
+                                        )
+                                    ]
+                                , fileChooser model
+                                , H.button [ A.type_ "button", click Clear ] [ H.text "Clear" ]
+                                ]
                             , H.span [] [ H.text (String.fromInt (String.length model.input) ++ " characters") ]
                             ]
                         ]
@@ -117,8 +136,8 @@ view model =
                                     )
                                 ]
                             , H.div [ A.class "result-actions" ]
-                                [ H.button [ A.type_ "button", A.class "download", A.disabled (not hasResult), E.onClick Download, A.title "Download the original output bytes", A.attribute "aria-label" "Download result" ] [ H.text "↓" ]
-                                , H.button [ A.type_ "button", A.class "copy", A.disabled (not hasResult), E.onClick Copy ]
+                                [ H.button [ A.type_ "button", A.class "download", A.disabled (not hasResult), click Download, A.title "Download the original output bytes", A.attribute "aria-label" "Download result" ] [ H.text "↓" ]
+                                , H.button [ A.type_ "button", A.class "copy", A.disabled (not hasResult), click Copy ]
                                     [ H.text
                                         (if model.copyStatus /= "" then
                                             model.copyStatus
@@ -170,16 +189,16 @@ view model =
                                         "Waiting for conversion"
                                     )
                                 ]
-                            , H.span [] [ H.text (model.result |> Maybe.map (\r -> String.fromInt r.bytes ++ " bytes") |> Maybe.withDefault "") ]
+                            , H.span [] [ H.text (Types.output model |> Maybe.map (\r -> String.fromInt r.bytes ++ " bytes") |> Maybe.withDefault "") ]
                             ]
                         ]
                     ]
-                , if model.error /= "" then
-                    H.div [ A.class "error", A.attribute "role" "alert" ] [ H.text model.error ]
+                , if errorText model /= "" then
+                    H.div [ A.class "error", A.attribute "role" "alert" ] [ H.text (errorText model) ]
 
                   else
                     H.text ""
-                , case Maybe.map .warning model.result of
+                , case Maybe.map .warning (Types.output model) of
                     Just warning ->
                         if String.isEmpty warning then
                             H.text ""
@@ -189,7 +208,7 @@ view model =
 
                     Nothing ->
                         H.text ""
-                , case model.result of
+                , case Types.output model of
                     Nothing ->
                         H.text ""
 
@@ -213,7 +232,7 @@ view model =
 
                           else
                             H.pre [ A.id "native" ]
-                                [ H.text (Maybe.withDefault "" (Maybe.map .native model.result))
+                                [ H.text (Maybe.withDefault "" (Maybe.map .native (Types.output model)))
                                 ]
                         , H.div [ A.id "ir-legend", A.class "ir-legend" ] [ H.text model.legend ]
                         ]
@@ -267,7 +286,7 @@ view model =
             ]
         , H.footer [ A.class "site-footer" ]
             [ H.span [] [ H.text ("Built with Elm + WebAssembly. Processed locally. " ++ model.buildRevision) ]
-            , H.div [] [ H.a [ A.href "./README.html" ] [ H.text "Interactive guide" ], H.a [ A.href "https://github.com/pmarreck/table" ] [ H.text "Source code" ], H.a [ A.href "./LICENSES.txt" ] [ H.text "Licenses" ] ]
+            , H.div [] [ H.a [ A.href "./README.html" ] [ H.text "Interactive guide" ], H.a [ A.href "https://github.com/pmarreck/table" ] [ H.text "Source code" ], licenses ]
             ]
         ]
 
@@ -381,7 +400,7 @@ columnsView model =
         [ H.div [ A.class "column-title" ] [ H.h3 [] [ H.text "Per-column overrides" ], H.span [] [ H.text "Defaults apply unless overridden" ] ]
         , H.div [] (List.map row (List.range start (min (model.columns - 1) (start + 7))))
         , if model.columns > 8 then
-            H.div [ A.class "pagination" ] [ H.button [ A.type_ "button", A.disabled (model.page == 0), E.onClick (SetPage (model.page - 1)) ] [ H.text "Previous" ], H.span [] [ H.text (String.fromInt (start + 1) ++ "–" ++ String.fromInt (min model.columns (start + 8)) ++ " of " ++ String.fromInt model.columns) ], H.button [ A.type_ "button", A.disabled (start + 8 >= model.columns), E.onClick (SetPage (model.page + 1)) ] [ H.text "Next" ] ]
+            H.div [ A.class "pagination" ] [ H.button [ A.type_ "button", A.disabled (model.page == 0), click (SetPage (model.page - 1)) ] [ H.text "Previous" ], H.span [] [ H.text (String.fromInt (start + 1) ++ "–" ++ String.fromInt (min model.columns (start + 8)) ++ " of " ++ String.fromInt model.columns) ], H.button [ A.type_ "button", A.disabled (start + 8 >= model.columns), click (SetPage (model.page + 1)) ] [ H.text "Next" ] ]
 
           else
             H.text ""
@@ -391,16 +410,19 @@ columnsView model =
 examples : Model -> Html Msg
 examples model =
     H.div [ A.class "examples" ]
-        [ H.form [ A.class "example-actions", E.onSubmit (Generate False) ]
-            [ H.button [ A.class "primary", A.type_ "button", E.onClick (Generate True), A.disabled (not model.ready), A.id "roll-example", A.title "Replace the input and choose two different formats" ] [ H.text "Roll" ]
+        [ H.form [ A.class "example-actions", submit (Generate False) ]
+            [ H.button [ A.class "primary", A.type_ "button", click (Generate True), A.disabled (not (available model)), A.id "roll-example", A.title "Replace the input and choose two different formats" ] [ H.text "Roll" ]
             , H.label [ A.for "example-seed" ] [ H.text "Seed" ]
             , H.input [ A.id "example-seed", A.value model.seed, E.onInput EditSeed, A.maxlength 80, A.spellcheck False, A.autocomplete False ] []
-            , H.button [ A.id "replay-example", A.type_ "submit", A.disabled (not model.ready) ] [ H.text "Replay" ]
+            , H.button [ A.id "replay-example", A.type_ "submit", A.disabled (not (available model)) ] [ H.text "Replay" ]
             ]
-        , H.small []
-            [ H.text "Randomization chosen by the csprng "
-            , H.a [ A.href "https://github.com/pmarreck/random" ] [ H.text "random" ]
-            , H.text " project."
+        , H.div [ A.class "seed-note" ]
+            [ H.small []
+                [ H.text "Randomization chosen by the csprng "
+                , H.a [ A.href "https://github.com/pmarreck/random" ] [ H.text "random" ]
+                , H.text " project."
+                ]
+            , H.button [ A.id "cancel", A.type_ "button", click Cancel, A.disabled (not (working model)) ] [ H.text "Cancel" ]
             ]
         ]
 
@@ -433,3 +455,29 @@ preview result =
               else
                 H.text ""
             ]
+
+
+click : Msg -> H.Attribute Msg
+click msg =
+    E.stopPropagationOn "click" (D.succeed ( msg, True ))
+
+
+submit : Msg -> H.Attribute Msg
+submit msg =
+    E.custom "submit" (D.succeed { message = msg, stopPropagation = True, preventDefault = True })
+
+
+fileChooser : Model -> Html Msg
+fileChooser model =
+    H.label [ A.class "file-picker" ]
+        [ H.text "Open file"
+        , H.input [ A.type_ "file", A.id "file", A.disabled (not (available model)), A.value "", E.on "change" (D.map OpenFile (D.at [ "target", "files", "0" ] D.value)) ] []
+        ]
+
+
+licenses : Html Msg
+licenses =
+    H.details [ A.class "licenses" ]
+        [ H.summary [] [ H.text "Licenses" ]
+        , H.a [ A.href "./LICENSES.txt" ] [ H.text "Runtime licenses and notices" ]
+        ]

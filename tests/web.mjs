@@ -48,6 +48,7 @@ try {
         };
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { window.copied.push(text); } } });
     });
+    context.on("console", msg => { if (msg.type() === "error") failures.push(msg.text()); });
     const page = await context.newPage();
     page.on("pageerror", error => failures.push(String(error)));
     context.on("request", request => {
@@ -170,6 +171,12 @@ try {
     assert(!(await page.locator("#result-warnings").isVisible()), "previous color-loss warning must clear");
     await page.screenshot({ path: resolve(evidence, "html-colors.png"), fullPage: true });
     // Both warning bits survive transport together and do not disable copying.
+    await page.setInputFiles("#file", { name: "oversized.csv", mimeType: "text/csv", buffer: Buffer.alloc(8 * 1024 * 1024 + 1) });
+    await page.getByRole("alert").waitFor();
+    assert.match(await page.getByRole("alert").textContent(), /8 MiB/);
+    await page.setInputFiles("#file", { name: "cells.html", mimeType: "text/html", buffer: Buffer.from(coloredHtml) });
+    await converted();
+    assert.equal(await input.inputValue(), coloredHtml);
     await page.locator("#source-format").selectOption("ansi");
     await input.fill('+----+\n| \x1b[31mA\x1b[32mB\x1b[0m |\n+----+\n');
     await accept.check();
@@ -262,7 +269,7 @@ try {
     // Rendering options are actual selects, passed to the pure WASM renderer.
     await input.fill(csv);
     await page.locator("#output-format").selectOption("ansi");
-    await page.locator("summary").click();
+    await page.locator(".options > summary").click();
     assert.equal(await page.locator("#alignment").evaluate(node => node.tagName), "SELECT");
     await page.locator("#alignment").selectOption("right");
     await page.locator("#color").selectOption("always");
@@ -303,6 +310,7 @@ try {
     assert((await page.getByRole("alert").innerText()).includes("Clipboard access was blocked"));
     // Fresh mobile context tests touch layout and its own worker initialization.
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    mobile.on("console", msg => { if (msg.type() === "error") failures.push(msg.text()); });
     const mobilePage = await mobile.newPage();
     mobilePage.on("pageerror", error => failures.push(String(error)));
     await mobilePage.goto(origin + "/table/");

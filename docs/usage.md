@@ -212,6 +212,15 @@ The [native intermediate format](intermediate-format.md) preview shows up
 to 64 KiB, with control characters made visible by
 [printable_binary](https://github.com/pmarreck/printable_binary).
 
+Both pages use the same Elm program. You can type, paste or open a local
+UTF-8 file. Cancel stops pending work and clears its output. The
+[interactive README](https://pmarreck.github.io/table/README.html)
+accepts up to 16 KiB, previews 40 lines and copies the entire result.
+Its command field accepts a single space-separated conversion, such as
+`table --from csv --jsonl --coerce-empty-to-null`. Press Enter to run it.
+See **How the demo works** for the supported flags. Use the full converter
+for ASCII, IR, custom borders or per-column settings.
+
 Finite choices use dropdowns.
 Copy and Download retain the original output bytes. IR's preview substitutes
 the pinned printable-binary glyphs for control characters; copying uses raw IR,
@@ -222,11 +231,11 @@ and downloading preserves exact bytes. The preview itself is not an IR encoding.
 cases plus shared fixtures for JSON Lines and HTML colors. It covers all 64
 browser conversion routes, fingerprinting, options, raw clipboard/download
 checks, stale-result protection, inert HTML, local-only requests and mobile
-layout. Browser tests replace the clipboard with a collecting adapter.
+layout. Conversion tests collect clipboard writes. Editing tests also exercise
+copy and paste in an isolated headless browser.
 GitHub Actions publishes the checked static artifact to Pages; Mechatron remains
 the project's CI. The app has no conversion backend, analytics, external fonts
-or saved table history. Browser input is limited to 8 MiB; use the CLI for larger
-tables.
+or saved table history. The full converter accepts up to 8 MiB. Use the CLI for larger tables.
 
 The web app uses the **Rust conversion core**, with the pinned renderer linked
 as a common pure Zig library. Both candidate modules run the same browser ABI.

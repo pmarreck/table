@@ -2,67 +2,59 @@ port module Main exposing (main)
 
 import Browser
 import Dict
+import Guide
+import Invocation
+import Json.Decode as D
 import Json.Encode as J
 import Process
+import Protocol
+import State
 import Task
-import Types exposing (Column, Format(..), Model, Msg(..), Reply, Setting(..), Toggle(..), formatName, parseFormat, visual)
+import Types exposing (Column, Entry(..), Model, Msg(..), Phase(..), Reply(..), Setting(..), Surface(..), Toggle(..), available, formatName, parseFormat, visual)
 import View
 
 
 port toEngine : J.Value -> Cmd msg
 
 
-port fromEngine : (Reply -> msg) -> Sub msg
+port fromEngine : (D.Value -> msg) -> Sub msg
 
 
-sample : String
-sample =
-    "Name,Team,Score\nAlex,Design,98\nSam,Engineering,100\nYuki,Research,95\n"
-
-
-main : Program String Model Msg
+main : Program D.Value Model Msg
 main =
     Browser.element
-        { init = \revision -> ( { initial | buildRevision = revision }, Cmd.none )
+        { init = init
         , update = update
         , subscriptions = \_ -> fromEngine Received
-        , view = View.view
+        , view =
+            \model ->
+                case model.surface of
+                    Converter ->
+                        View.view model
+
+                    Guide _ fallback ->
+                        Guide.view fallback model
         }
 
 
-initial : Model
-initial =
-    { input = sample
-    , seed = "42"
-    , source = Nothing
-    , destination = Markdown
-    , detected = Nothing
-    , ready = False
-    , inspecting = False
-    , busy = False
-    , token = 1
-    , rows = 0
-    , columns = 0
-    , result = Nothing
-    , error = ""
-    , copyStatus = ""
-    , header = True
-    , lossy = False
-    , plain = False
-    , width = "80"
-    , alignment = "auto"
-    , overflow = "auto"
-    , decimal = "."
-    , color = "auto"
-    , borders = "auto"
-    , glyphs = "+,+,+,+,+,+,+,+,+,-,|"
-    , overrides = Dict.empty
-    , page = 0
-    , legend = ""
-    , jsonMode = "auto"
-    , coerceEmptyToNull = False
-    , buildRevision = "provenance-unavailable"
-    }
+init : D.Value -> ( Model, Cmd Msg )
+init flags =
+    case D.decodeValue Protocol.flags flags of
+        Ok ( revision, surface ) ->
+            send "start" [] (State.initial revision surface)
+
+        Err _ ->
+            let
+                model : Model
+                model =
+                    State.initial "" Converter
+            in
+            ( { model | phase = Unavailable "Invalid page configuration. Reload to try again." }, Cmd.none )
+
+
+send : String -> List ( String, J.Value ) -> Model -> ( Model, Cmd Msg )
+send kind fields model =
+    ( model, toEngine (J.object (( "kind", J.string kind ) :: ( "token", J.int model.token ) :: fields)) )
 
 
 changed : Model -> ( Model, Cmd Msg )
@@ -70,34 +62,80 @@ changed =
     schedule 220
 
 
+limited : Model -> Bool
+limited model =
+    case model.surface of
+        Guide _ _ ->
+            not model.generated
+
+        Converter ->
+            False
+
+
 schedule : Float -> Model -> ( Model, Cmd Msg )
 schedule delay model =
-    let
-        next : Model
-        next =
-            { model | token = model.token + 1, result = Nothing, error = "", copyStatus = "", busy = False, inspecting = model.ready }
-    in
-    ( next
-    , Cmd.batch
-        [ toEngine (J.object [ ( "kind", J.string "invalidate" ), ( "token", J.int next.token ) ])
-        , Process.sleep delay |> Task.perform (\_ -> Inspect next.token)
-        ]
-    )
+    if not (available model) then
+        ( model, Cmd.none )
+
+    else
+        let
+            next : Model
+            next =
+                State.invalidate Waiting model
+        in
+        if limited next && String.length next.input > 16384 then
+            stop (Failed "The demo accepts up to 16 KiB. Try the full converter.") model
+
+        else if next.input == "" then
+            stop
+                (if limited next then
+                    Failed "Paste a table or load a sample."
+
+                 else
+                    Idle
+                )
+                { model | detected = Nothing, rows = 0, columns = 0 }
+
+        else
+            ( next, Cmd.batch [ Tuple.second (send "invalidate" [] next), Process.sleep delay |> Task.perform (\_ -> Inspect next.token) ] )
+
+
+stop : Phase -> Model -> ( Model, Cmd Msg )
+stop phase model =
+    send "invalidate" [] (State.invalidate phase model)
+
+
+editInput : String -> Model -> ( Model, Cmd Msg )
+editInput input model =
+    changed { model | input = input, generated = False, detected = Nothing }
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         EditInput value ->
-            changed { model | input = value, detected = Nothing }
+            editInput value model
 
         SetSource value ->
-            changed { model | source = parseFormat value, detected = Nothing, page = 0 }
+            changed
+                { model
+                    | source = parseFormat value
+                    , detected = Nothing
+                    , page = 0
+                    , entry = Controls
+                    , draft = Nothing
+                    , lossy =
+                        if model.entry /= Controls then
+                            True
+
+                        else
+                            model.lossy
+                }
 
         SetDestination value ->
             case parseFormat value of
                 Just format ->
-                    schedule 0 { model | destination = format }
+                    schedule 0 { model | destination = format, draft = Nothing }
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -173,129 +211,34 @@ update msg model =
             ( { model | page = max 0 (min page ((max 1 model.columns - 1) // 8)) }, Cmd.none )
 
         Inspect token ->
-            if token /= model.token || not model.ready then
-                ( model, Cmd.none )
-
-            else if model.input == "" then
-                ( { model | inspecting = False, detected = Nothing, rows = 0, columns = 0 }, Cmd.none )
+            if token == model.token && model.phase == Waiting then
+                ( { model | phase = Inspecting }, request "inspect" model )
 
             else
-                ( { model | inspecting = True }, request "inspect" model )
+                ( model, Cmd.none )
 
         EditSeed value ->
             ( { model | seed = value }, Cmd.none )
 
         Generate fresh ->
-            let
-                token : Int
-                token =
-                    model.token + 1
-            in
-            ( { model | token = token, busy = True, inspecting = False, result = Nothing, error = "", copyStatus = "" }
-            , toEngine (J.object [ ( "kind", J.string "example" ), ( "token", J.int token ), ( "seed", J.string model.seed ), ( "fresh", J.bool fresh ) ])
-            )
+            send "example" [ ( "seed", J.string model.seed ), ( "fresh", J.bool fresh ) ] (State.invalidate Generating model)
 
-        Received reply ->
-            if reply.kind == "ready" then
-                if reply.ok then
-                    if model.ready then
-                        ( { model | legend = reply.display }, Cmd.none )
+        Received value ->
+            case Protocol.receive model.token value of
+                Nothing ->
+                    ( model, Cmd.none )
 
-                    else
-                        ( { model | ready = True, inspecting = True, legend = reply.display }, request "inspect" model )
-
-                else
-                    ( { model | ready = False, error = reply.error }, Cmd.none )
-
-            else if reply.token /= model.token then
-                ( model, Cmd.none )
-
-            else
-                case reply.kind of
-                    "example" ->
-                        case reply.example of
-                            Just example ->
-                                schedule 0
-                                    { initial
-                                        | token = model.token
-                                        , ready = True
-                                        , buildRevision = model.buildRevision
-                                        , legend = model.legend
-                                        , seed = example.seed
-                                        , input = example.input
-                                        , destination = Maybe.withDefault Markdown (parseFormat example.destination)
-                                        , jsonMode = example.jsonMode
-                                        , lossy = visual (parseFormat example.source)
-                                        , color = example.color
-                                        , width = "2000"
-                                    }
-
-                            Nothing ->
-                                ( { model | busy = False, error = reply.error }, Cmd.none )
-
-                    "inspect" ->
-                        let
-                            inspected : Model
-                            inspected =
-                                { model
-                                    | inspecting = False
-                                    , detected =
-                                        if reply.ok then
-                                            parseFormat reply.source
-
-                                        else
-                                            Nothing
-                                    , rows = reply.rows
-                                    , columns = reply.columns
-                                    , error = reply.error
-                                    , page = min model.page ((max 1 reply.columns - 1) // 8)
-                                    , overrides = Dict.filter (\index _ -> index < reply.columns) model.overrides
-                                }
-                        in
-                        if reply.ok && (not (visual inspected.detected) || inspected.lossy) then
-                            ( { inspected | busy = True }, request "convert" inspected )
-
-                        else
-                            ( inspected, Cmd.none )
-
-                    "convert" ->
-                        ( { model
-                            | busy = False
-                            , error = reply.error
-                            , result =
-                                if reply.ok then
-                                    Just { display = reply.display, bytes = reply.bytes, warning = reply.warning, native = reply.native, rendered = reply.rendered }
-
-                                else
-                                    Nothing
-                          }
-                        , Cmd.none
-                        )
-
-                    "copy" ->
-                        ( { model
-                            | copyStatus =
-                                if reply.ok then
-                                    "Copied!"
-
-                                else
-                                    "Copy failed"
-                            , error = reply.error
-                          }
-                        , Process.sleep 2000 |> Task.perform (\_ -> ResetCopy model.token)
-                        )
-
-                    "download" ->
-                        ( { model | error = reply.error }, Cmd.none )
-
-                    _ ->
-                        ( model, Cmd.none )
+                Just reply ->
+                    receive reply model
 
         Copy ->
-            ( model, action "copy" model )
+            send "copy" [] model
+
+        CopyCommand ->
+            send "copy" [ ( "command", J.string (Invocation.command model) ) ] model
 
         Download ->
-            ( model, action "download" model )
+            send "download" [] model
 
         ResetCopy token ->
             if token == model.token then
@@ -305,15 +248,106 @@ update msg model =
                 ( model, Cmd.none )
 
         Example ->
-            schedule 0 { initial | ready = model.ready, legend = model.legend, buildRevision = model.buildRevision, token = model.token }
+            if available model then
+                schedule 0 (State.reset model)
+
+            else
+                send "start" [] (State.invalidate Loading (State.reset model))
 
         Clear ->
-            changed { model | input = "", detected = Nothing, rows = 0, columns = 0, overrides = Dict.empty }
+            editInput "" { model | overrides = Dict.empty }
+
+        Cancel ->
+            stop Canceled model
+
+        OpenFile file ->
+            send "file" [ ( "file", file ), ( "guide", J.bool (model.surface /= Converter) ) ] (State.invalidate Reading model)
+
+        LoadSample ->
+            editInput (State.sample model) model
+
+        EditTarget text ->
+            ( { model | target = text }, Cmd.none )
+
+        SubmitTarget ->
+            case parseFormat (String.toLower (String.trim model.target)) of
+                Just format ->
+                    if List.member format Invocation.supported then
+                        schedule 0 { model | target = "", destination = format, draft = Nothing }
+
+                    else
+                        ( { model | notice = "Use the full converter for ASCII and IR." }, Cmd.none )
+
+                Nothing ->
+                    ( { model | notice = "Enter csv, tsv, jsonl, markdown, html or ansi." }, Cmd.none )
+
+        EditCommand text ->
+            ( { model | draft = Just text }, Cmd.none )
+
+        SubmitCommand ->
+            case Invocation.parse model (Maybe.withDefault (Invocation.command model) model.draft) of
+                Ok parsed ->
+                    schedule 0 parsed
+
+                Err message ->
+                    stop (Failed message) model
 
 
-action : String -> Model -> Cmd Msg
-action kind model =
-    toEngine (J.object [ ( "kind", J.string kind ), ( "token", J.int model.token ) ])
+receive : Reply -> Model -> ( Model, Cmd Msg )
+receive reply model =
+    case reply of
+        Ready legend ->
+            schedule 0 { model | phase = Idle, legend = legend }
+
+        Offline error ->
+            stop (Unavailable error) model
+
+        Rejected error ->
+            ( { model | phase = Failed error }, Cmd.none )
+
+        Generated example ->
+            let
+                clean : Model
+                clean =
+                    State.reset model
+            in
+            schedule 0
+                { clean
+                    | seed = example.seed
+                    , input = example.input
+                    , generated = True
+                    , destination = example.destination
+                    , jsonMode = example.jsonMode
+                    , lossy = clean.lossy || visual (Just example.source)
+                    , color = example.color
+                    , width = "2000"
+                }
+
+        Inspected format rows columns ->
+            let
+                next : Model
+                next =
+                    State.inspect format rows columns model
+            in
+            if next.phase == Converting then
+                ( next, request "convert" next )
+
+            else
+                ( next, Cmd.none )
+
+        Converted result ->
+            ( { model | phase = Success result }, Cmd.none )
+
+        Loaded input ->
+            editInput input model
+
+        Saved status ->
+            ( { model | copyStatus = status, notice = "" }
+            , Process.sleep 2000 |> Task.perform (\_ -> ResetCopy model.token)
+            )
+
+        SaveFailed message ->
+            ( { model | notice = message }, Cmd.none )
 
 
 inputGlyphs : Model -> String
@@ -351,6 +385,8 @@ request kind model =
             [ ( "kind", J.string kind )
             , ( "token", J.int model.token )
             , ( "input", J.string model.input )
+            , ( "limited", J.bool (limited model) )
+            , ( "guide", J.bool (model.surface /= Converter) )
             , ( "options"
               , J.object
                     [ ( "from", J.string (model.source |> Maybe.map formatName |> Maybe.withDefault "auto") )

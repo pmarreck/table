@@ -1,6 +1,7 @@
-module Types exposing (Cell, Column, ConversionResult, ExampleData, Format(..), Model, Msg(..), Reply, Setting(..), Toggle(..), effectiveSource, formatLabel, formatName, names, parseFormat, visual)
+module Types exposing (Cell, Column, ConversionResult, Entry(..), ExampleData, Format(..), Model, Msg(..), Phase(..), Reply(..), Setting(..), Surface(..), Toggle(..), available, effectiveSource, errorText, formatLabel, formatName, names, output, parseFormat, visual, working)
 
 import Dict exposing (Dict)
+import Json.Decode as D
 
 
 type Format
@@ -41,15 +42,49 @@ type alias Cell =
 
 
 type alias ExampleData =
-    { seed : String, source : String, destination : String, input : String, jsonMode : String, color : String }
+    { seed : String, source : Format, destination : Format, input : String, jsonMode : String, color : String }
 
 
-type alias Reply =
-    { kind : String, token : Int, ok : Bool, source : String, rows : Int, columns : Int, display : String, error : String, warning : String, bytes : Int, example : Maybe ExampleData, native : String, rendered : List (List Cell) }
+type Entry
+    = Controls
+    | Command
+    | CommandWithHeader
+
+
+type Surface
+    = Converter
+    | Guide (Dict String String) String
+
+
+type Phase
+    = Loading
+    | Idle
+    | Waiting
+    | Inspecting
+    | Approval
+    | Generating
+    | Reading
+    | Converting
+    | Success ConversionResult
+    | Canceled
+    | Failed String
+    | Unavailable String
+
+
+type Reply
+    = Ready String
+    | Inspected Format Int Int
+    | Generated ExampleData
+    | Converted ConversionResult
+    | Loaded String
+    | Saved String
+    | Rejected String
+    | SaveFailed String
+    | Offline String
 
 
 type alias ConversionResult =
-    { display : String, bytes : Int, warning : String, native : String, rendered : List (List Cell) }
+    { display : String, ansi : String, bytes : Int, warning : String, native : String, rendered : List (List Cell) }
 
 
 type alias Model =
@@ -58,14 +93,16 @@ type alias Model =
     , source : Maybe Format
     , destination : Format
     , detected : Maybe Format
-    , ready : Bool
-    , inspecting : Bool
-    , busy : Bool
+    , phase : Phase
+    , surface : Surface
+    , generated : Bool
+    , entry : Entry
+    , draft : Maybe String
+    , target : String
     , token : Int
     , rows : Int
     , columns : Int
-    , result : Maybe ConversionResult
-    , error : String
+    , notice : String
     , copyStatus : String
     , header : Bool
     , lossy : Bool
@@ -97,7 +134,15 @@ type Msg
     | Inspect Int
     | EditSeed String
     | Generate Bool
-    | Received Reply
+    | Received D.Value
+    | Cancel
+    | OpenFile D.Value
+    | LoadSample
+    | EditTarget String
+    | SubmitTarget
+    | EditCommand String
+    | SubmitCommand
+    | CopyCommand
     | Copy
     | Download
     | ResetCopy Int
@@ -181,3 +226,44 @@ effectiveSource model =
 
         chosen ->
             chosen
+
+
+output : Model -> Maybe ConversionResult
+output model =
+    case model.phase of
+        Success result ->
+            Just result
+
+        _ ->
+            Nothing
+
+
+available : Model -> Bool
+available model =
+    case model.phase of
+        Loading ->
+            False
+
+        Unavailable _ ->
+            False
+
+        _ ->
+            True
+
+
+working : Model -> Bool
+working model =
+    List.member model.phase [ Waiting, Inspecting, Reading, Generating, Converting ]
+
+
+errorText : Model -> String
+errorText model =
+    case model.phase of
+        Failed message ->
+            message
+
+        Unavailable message ->
+            message
+
+        _ ->
+            model.notice

@@ -37,6 +37,8 @@ self.onmessage = async ({ data }) => {
             postMessage(reply(kind, token, { ok: true, example }));
             return;
         }
+        if (data.limited && new TextEncoder().encode(input).length > 16384)
+            throw Error("The demo accepts up to 16 KiB. Try the full converter.");
         const result = engine.convert(input, options, kind === "inspect");
         const values = { ok: result.ok, source: result.source, rows: result.rows, columns: result.columns, error: result.error ? message(result.error) : "" };
         if (!result.ok && (result.source === "auto" || kind === "inspect")) {
@@ -65,6 +67,20 @@ self.onmessage = async ({ data }) => {
             if (["ascii", "ansi"].includes(result.source)) warnings.push("Boxed input loses padding and may already be clipped.");
             if (result.warnings & 1) warnings.push("Color data was discarded.");
             if (result.warnings & 2) warnings.push("Cells with mixed ANSI colors use their first visible color.");
+            values.ansi = "";
+            if (data.guide) {
+                if (options.to === "ansi") {
+                    const raw = new TextDecoder().decode(result.bytes);
+                    values.display = raw.replace(/\x1b\[[\d;]*m/g, "");
+                    values.ansi = raw.split("\n", 41).slice(0, 40).join("\n").replace(/\n$/, "");
+                    warnings.push("Terminal tables may clip, pad or replace text.");
+                }
+                const lines = values.display.split("\n", 42);
+                if (lines.length > 41) {
+                    values.display = lines.slice(0, 40).join("\n") + "\n";
+                    warnings.push("First 40 lines shown. Copy includes all rows.");
+                }
+            }
             values.warning = warnings.join(" ");
             values.bytes = result.bytes.length;
             values.raw = result.bytes;

@@ -12,3 +12,28 @@
     radial-gradient(circle, var(--green) 11%, transparent 13%),
     radial-gradient(circle, var(--green) 21%, transparent 25%) 0 0 / 50% 50% white;
 }
+
+/* Shared keyboard, pointer and touch affordances for both Elm surfaces. */
+.seed-note { display: flex; align-items: center; gap: 12px }
+#cancel { min-height: 32px; padding: 4px 9px; font-size: 13px }
+.file-picker { position: relative; overflow: hidden; display: inline-flex; align-items: center; min-height: 32px; color: var(--green); font-weight: 650; white-space: nowrap }
+.file-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0 }
+.file-picker input::file-selector-button { cursor: inherit }
+.file-picker:focus-within, :focus-visible { outline: 3px solid #db8413; outline-offset: 2px }
+.file-picker:hover, a:hover { text-decoration: underline; text-decoration-thickness: 2px }
+button:enabled, select:enabled, a[href], label[for], .check, input[type=checkbox], .file-picker, .file-picker input, summary, summary * { cursor: pointer }
+button:disabled, select:disabled, .file-picker:has(:disabled) { cursor: default; opacity: .55 }
+.file-picker input:disabled { cursor: default }
+select:enabled:hover, .check:hover { box-shadow: 0 0 0 2px #539f8980 }
+summary { padding: 10px 6px; border-radius: 6px }
+summary:hover { background-color: #d6e8e3 }
+details[open] > summary { color: #105447; background-color: #e3f1eb; margin-bottom: 8px }
+details[open] > summary:hover { background-color: #cde4dc }
+.licenses { min-width: 11ch; margin: 0 }
+.licenses > summary { font-size: 14px }
+.licenses a { display: inline-block; padding: 6px }
+@media (max-width: 400px) {
+  .example-actions { gap: 5px }
+  .example-actions button { padding-inline: 6px }
+  .seed-note { gap: 5px }
+}

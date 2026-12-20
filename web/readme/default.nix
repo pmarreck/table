@@ -11,14 +11,14 @@ let
   };
   source = pkgs.lib.fileset.toSource {
     root = ./.;
-    fileset = pkgs.lib.fileset.unions [ ./generate.mjs ./examples.mjs ./page.html ./readme.css ./terminal.mjs ./controls.mjs ./demo.mjs ];
+    fileset = pkgs.lib.fileset.unions [ ./generate.mjs ./examples.mjs ./page.html ./readme.css ./terminal.mjs ];
   };
 in ''
   tar xzf ${ghosttyWeb} package/dist package/LICENSE
   cp package/dist/*.js "$out/"
   cp ${../../docs/table.png} "$out/table.png"
   cp ${../../docs/icon.png} "$out/icon.png"
-  cp ${source}/{terminal.mjs,controls.mjs,demo.mjs,examples.mjs} "$out/"
+  cp ${source}/{terminal.mjs,examples.mjs} "$out/"
   cat style.css ${./dice.css} > "$out/style.css"
   cat ${source}/readme.css ${./dice.css} > "$out/readme.css"
   export PATH="${pkgs.lib.makeBinPath [ pkgs.cmark-gfm pkgs.nodejs ]}:$PATH"

@@ -14,7 +14,6 @@ const [, lead, example, command, sample] = proof;
 const body = md.slice(md.indexOf("## Build and run"), md.indexOf("### Preliminary measurements"));
 assert(body.startsWith("## Build and run") && body.includes("## Formats and detection"));
 const { formats } = await import(join(site, "examples.mjs"));
-const options = Object.entries(formats).map(([key, name]) => `<option value="${key}">${name}</option>`).join("\n");
 
 // @big_o {"function":"guide::html","id":"guide_markdown","n":"Markdown bytes","work":"bytes sent to cmark","model":"O(n)"}
 function html(source) {
@@ -38,7 +37,6 @@ const pieces = {
     META: JSON.stringify(metadata).replaceAll("<", "\\u003c"),
     LEAD: html(lead), GUIDE: html(body), EXAMPLE: escape(example), COMMAND: escape(command),
     INPUT: escape(sample), OUTPUT: escape(samples.ansi.replace(/\x1b\[[\d;]*m/g, "")),
-    FROM: options, TO: options.replace('value="ansi"', 'selected value="ansi"'),
     SAMPLES: escape(JSON.stringify(samples)).replaceAll('"', "&quot;"),
 };
 const template = readFileSync(new URL("page.html", import.meta.url), "utf8");

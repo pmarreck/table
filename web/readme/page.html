@@ -26,7 +26,8 @@
   <meta name="twitter:image:alt" content="Aligned ANSI table showing Zürich, 東京 and Bogotá with right-aligned quantities">
   <script type="application/json" id="frontmatter">@@META@@</script>
   <link rel="stylesheet" href="./readme.css">
-  <script type="module" src="./demo.mjs"></script>
+  <script defer src="./elm.js"></script>
+  <script type="module" src="./bridge.mjs"></script>
 </head>
 <body>
 <header>
@@ -34,77 +35,34 @@
   <nav><a href="#guide">CLI guide</a><a href="https://github.com/pmarreck/table">GitHub ↗</a><a class="open" href="./">Full converter →</a></nav>
 </header>
 <main>
+  <div class="workbench">
   <h1>Paste rows. <em>Pick a format.</em></h1>
   <div class="lead">@@LEAD@@</div>
-  <div class="examples">
-    <div class="example-actions">
-      <button id="roll-example" disabled title="Generate a new table and choose different formats">Roll</button>
-      <label for="example-seed">Seed</label>
-      <input id="example-seed" value="42" maxlength="80" autocomplete="off" spellcheck="false" disabled>
-      <button id="replay-example" disabled>Replay</button>
-    </div>
-    <small>Randomization chosen by the csprng <a href="https://github.com/pmarreck/random">random</a> project.</small>
+  <div id="app">
+    <section id="demo" aria-label="Example conversion">
+      <div class="pane editor">
+        <label for="source">CSV input</label>
+        <textarea id="source" wrap="off" readonly>@@INPUT@@</textarea>
+      </div>
+      <div class="pane terminal">
+        <code>@@COMMAND@@</code>
+        <div class="screen" tabindex="0"><pre id="result">@@OUTPUT@@</pre></div>
+      </div>
+    </section>
+    <p>For live conversions, enable JavaScript and WebAssembly or use the command below.</p>
   </div>
-  <section id="demo" aria-label="Interactive example">
-    <div class="pane editor">
-      <div class="bar">
-        <label for="from">Input</label>
-        <select id="from" disabled><option value="auto">Auto-detect</option>@@FROM@@</select>
-        <button id="reset" disabled>↺ Reset</button>
-      </div>
-      <label for="source" class="hint">Edit the rows or paste a table with headers.</label>
-      <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" readonly>@@INPUT@@</textarea>
-      <div class="bar bottom">
-        <span id="status" role="status">Static example</span>
-        <button id="sample" disabled>Load sample</button>
-      </div>
-    </div>
-    <div class="pane terminal">
-      <div class="bar">
-        <label id="output-label" for="to">Output</label>
-        <select id="to" disabled>@@TO@@</select>
-        <button id="copy" disabled>Copy result</button>
-      </div>
-      <div class="screen" tabindex="0" role="region" aria-label="Conversion result">
-        <div id="tty" aria-hidden="true"></div>
-        <pre id="result">@@OUTPUT@@</pre>
-      </div>
-      <form id="prompt">
-        <label for="target">to &gt;</label>
-        <input id="target" aria-label="Destination format" aria-describedby="tip" maxlength="16" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Type a format" disabled>
-        <button disabled>Enter ↵</button>
-      </form>
-      <span class="hint" id="tip">Try <b>jsonl</b>, <b>markdown</b> or <b>ansi</b> at the prompt.</span>
-    </div>
-  </section>
-  <p id="feedback" role="alert"></p>
-  <div class="command"><code id="command">@@COMMAND@@</code><button id="copy-command" disabled>Copy command</button></div>
-  <div class="notes">
-    <span id="mode">Example output</span>
-    <span id="warning">Terminal tables may clip, pad or replace text.</span>
-  </div>
-  <section class="preview" hidden>
-    <h2>Rendered</h2>
-    <table id="rendered"></table>
-    <small>Up to 40 rows shown.</small>
-  </section>
-  <section id="intermediate" hidden>
-    <h2>Native intermediate format (IR)</h2>
-    <p>Every format maps to <a href="https://github.com/pmarreck/table/blob/yolo/docs/intermediate-format.md">table’s native format</a>. T1 stores the rows and cells. T2 also stores colors. <a href="https://github.com/pmarreck/printable_binary">printable_binary</a> makes the control characters visible here.</p>
-    <pre id="native" tabindex="0"></pre>
-    <code id="legend"></code>
-  </section>
-  <noscript>Enable JavaScript and WebAssembly to edit this example. The commands below work in a shell.</noscript>
-  <details>
+  <details id="command-help">
     <summary>How the demo works</summary>
     <p>Roll replaces the input with a new table and picks two different formats. Replay uses the seed above to reproduce the rows, colors and both formats. Try seed 50 for HTML to ANSI with colors, or 93 without. The rows come from <code>tsv-to-ansi-table example --seed 42</code> with your chosen seed. Repeated headers use JSON Lines arrays.</p>
+    <p>Edit the command and press Run. The guide takes space-separated <code>--from</code> and <code>--to</code> formats, <code>--header</code>, <code>--no-header</code> and <code>--allow-lossy</code>. The dropdowns accept visual input with possible clipping. For ANSI try <code>--terminal-width 100 --color always</code> or <code>--plain</code>. Use <code>--jsonl</code> or <code>--ndjson</code> with <code>--arrays</code>, <code>--keys</code> or <code>--coerce-empty-to-null</code>.</p>
     <p>The input box supplies standard input. The prompt accepts one destination name.
     Conversions run in a WebAssembly worker on your device. Ghostty displays ANSI colors.
-    Copy result includes the original color codes. No files, shell, uploads or saved history are involved.</p>
+    Copy result includes the original color codes. Files open locally. There is no shell, upload or saved history.</p>
     <p>Use Reset to stop a conversion and restore the original rows. Load sample replaces the input
     with an example in the selected format. The demo accepts 16 KiB and previews up to 40 lines.
     Use the <a href="./">full converter</a> for larger tables, all eight formats and layout controls.</p>
   </details>
+  </div>
   <article id="guide">
     <h2>Run the example</h2>
     <pre><code>@@EXAMPLE@@</code></pre>

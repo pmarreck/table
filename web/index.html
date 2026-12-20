@@ -7,13 +7,26 @@
   <meta name="theme-color" content="#f5f7f4">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>table · A universal table converter</title>
+  <link rel="canonical" href="https://pmarreck.github.io/table/">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <meta property="og:title" content="table · A universal table converter">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://pmarreck.github.io/table/">
+  <meta property="og:description" content="Convert eight table formats locally in your browser.">
+  <meta property="og:image" content="https://pmarreck.github.io/table/table.png">
+  <meta property="og:image:alt" content="Aligned terminal table with city names and quantities">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./elm.js"></script>
   <script type="module" src="./bridge.mjs"></script>
 </head>
 <body>
-  <div id="app"></div>
-  <noscript>This table converter needs JavaScript and WebAssembly. All conversion happens on your device. The command-line version is available at github.com/pmarreck/table.</noscript>
+  <div id="app" class="shell">
+    <h1>Table converter</h1>
+    <p>Live conversion needs JavaScript and WebAssembly. Your data stays on this device.</p>
+    <p>With the CLI installed, run <code>table --to markdown &lt; data.csv</code> to turn CSV into Markdown.</p>
+    <a href="./README.html">Interactive guide and CLI instructions</a> · <a href="https://github.com/pmarreck/table">Source code</a>
+  </div>
 </body>
 </html>

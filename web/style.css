@@ -149,3 +149,30 @@ h3 { font-size: 12px; margin: 0; }
   .column-row > :last-child { grid-column: 1 / -1; }
   .site-footer { flex-direction: column; gap: 10px; padding-bottom: 28px; }
 }
+
+.editor-footer, .text-actions { flex-wrap: wrap }
+.site-footer > div { align-items: baseline }
+.editor-footer .file-picker { font-size: 11px }
+.ir-notice p { max-width: 76ch }
+.error { overflow-wrap: anywhere }
+@media (min-width: 1300px) {
+  .shell { max-width: 2820px; padding-inline: 5vw }
+  .converter { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 26px }
+  .converter > * { grid-column: 1 / -1 }
+  .converter > .preview { grid-column: 1 }
+  .converter > .preview + #ir-help { grid-column: 2 }
+  .preview, #native { max-height: 26rem }
+}
+@media (min-width: 1900px) {
+  textarea { height: 32vh; font-size: 17px }
+  .field label, .fingerprint, .editor-footer, .text-actions button, .editor-footer .file-picker, .site-footer, .result-actions button { font-size: 14px }
+}
+@media (max-width: 400px) {
+  .converter { padding: 10px }
+  .card-heading { flex-wrap: wrap }
+  .result-actions button { padding-inline: 7px }
+}
+@media (max-width: 440px) {
+  .conversion-bar { grid-template-columns: minmax(0, 1fr) }
+  .direction { display: none }
+}
