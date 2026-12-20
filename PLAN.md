@@ -7,3 +7,4 @@
 - [ ] Make Roc the default implementation after compatibility and platform qualification, preserving explicit implementation selection.
 - [ ] Qualify native Linux ARM64 and Windows x86-64/ARM64 runtime behavior, including the ARM64 UCRT mapping; native ARM64 is deferred by the owner while only emulators are available (context: docs/plan_context/platform-qualification.md).
 - [ ] Complete independently reviewed growth, cold-start and memory gates and integrate required checks into ./test (context: docs/performance.md).
+- [ ] Publish and verify an interactive README on Pages with editable examples, local WASM and a matching GitHub introduction. (impact: 5, exposure: 10, upfront: 5, carrying: 3, id: 01a293c9c5ab7c19bbdb88d2654a2842)

@@ -67,6 +67,7 @@ let
           cat "$ELM_HOME/${pkgs.elmPackages.elm.version}/packages/${name}/${dep.version}/LICENSE"
         '') elmDeps)}
       } > "$out/LICENSES.txt"
+      ${import ./readme { inherit pkgs; }}
     '';
     passthru = { inherit implementation; };
   };
@@ -79,7 +80,7 @@ let
     test -e ${quality}
     export HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_CACHE_HOME="$TMPDIR/cache" XDG_DATA_HOME="$TMPDIR/data" XDG_STATE_HOME="$TMPDIR/state"
     mkdir -p "$HOME" "$out"
-    node ${../tests/web.mjs} ${site} ${nativeCli}/bin/table-rust "$out"
+    node ${../tests/web.mjs} ${site} ${nativeCli}/bin/table-rust "$out" ${./readme/check.mjs}
   '';
   benchmark = pkgs.writeShellApplication {
     name = "table-wasm-benchmark";

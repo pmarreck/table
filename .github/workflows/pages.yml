@@ -3,7 +3,14 @@ name: Publish online converter
 on:
   push:
     branches: [yolo]
-    paths-ignore: ["**.md", "docs/**"]
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      # The interactive guide reads these files at build time.
+      - "README.md"
+      - "docs/table.png"
+      - "docs/icon.png"
   workflow_dispatch:
 
 permissions:

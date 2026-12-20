@@ -228,7 +228,7 @@ view model =
             ]
         , H.footer [ A.class "site-footer" ]
             [ H.span [] [ H.text ("Built with Elm + WebAssembly. Processed locally. " ++ model.buildRevision) ]
-            , H.div [] [ H.a [ A.href "https://github.com/pmarreck/table" ] [ H.text "Source code" ], H.a [ A.href "./LICENSES.txt" ] [ H.text "Licenses" ] ]
+            , H.div [] [ H.a [ A.href "./README.html" ] [ H.text "Interactive guide" ], H.a [ A.href "https://github.com/pmarreck/table" ] [ H.text "Source code" ], H.a [ A.href "./LICENSES.txt" ] [ H.text "Licenses" ] ]
             ]
         ]
 

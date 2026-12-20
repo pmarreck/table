@@ -1,0 +1,94 @@
+:root {
+  --ink: #142d32;
+  --green: #11695c;
+  --rule: #c2d1ca;
+  --mono: "Berkeley Mono", ui-monospace, "DejaVu Sans Mono", monospace;
+  font: 17px/1.5 system-ui, sans-serif;
+  background: #f8f8f2;
+  color: var(--ink);
+}
+* { box-sizing: border-box }
+body { margin: auto; width: min(92%, 1090px) }
+a { color: var(--green); text-underline-offset: .2em }
+button, select, summary { cursor: pointer }
+button, input, select, textarea { font: inherit; color: inherit }
+button, select { border: 1px solid var(--rule); background: transparent; padding: 7px 12px; border-radius: 7px; min-height: 40px; font: 600 14px system-ui }
+button:hover, select:hover { background: #16867512 }
+button:disabled, select:disabled { cursor: default; opacity: .68 }
+:focus-visible { outline: 3px solid #db8413; outline-offset: 3px }
+code, pre, textarea, form, #status, #mode { font-family: var(--mono) }
+header, footer, nav, .brand, .bar, .notes, .command, form { display: flex; align-items: center; gap: 14px }
+header, footer, .notes, .command { justify-content: space-between }
+header, footer { padding: 20px 0; font-size: 15px; border-bottom: 1px solid var(--rule) }
+header a { color: inherit; text-decoration: none; font-weight: 550 }
+header a:hover { text-decoration: underline }
+.brand { font-size: 25px; letter-spacing: -.055em; font-weight: 750; gap: 10px }
+nav { gap: 24px }
+.open { background: var(--green); color: white; padding: 10px 15px; border-radius: 8px }
+h1 { font-size: clamp(36px,5.4vw,70px); line-height: 1.09; letter-spacing: -.058em; margin: .56em 0 .25em }
+em { font-style: normal; color: var(--green) }
+.lead { max-width: 870px; color: #395258; font-size: clamp(16px,1.45vw,19px); margin-bottom: 26px }
+p { margin: .65em 0 }
+#demo { display: grid; grid-template-columns: 1fr 1fr; border-radius: 15px; box-shadow: 0 8px 30px #1c2c3710 }
+.pane { min-width: 0; padding: 21px 26px; display: flex; flex-direction: column; gap: 12px }
+.editor { background: white; border: 1px solid var(--rule); border-right: 0; border-radius: 15px 0 0 15px }
+.terminal { background: #132738; color: #fff; border-radius: 0 15px 15px 0 }
+.bar { font-weight: 680; font-size: 18px }
+.bar button { margin-left: auto }
+.editor button { color: var(--green) }
+.hint { font-size: 14px; color: #51635f }
+textarea {
+  min-height: 154px; width: 100%; resize: vertical; flex: 1; font-size: 17px;
+  line-height: 1.62; padding: 12px 14px; border: 1px solid #ccdbd2;
+  border-radius: 8px; background: #f6faf7; tab-size: 4; white-space: pre;
+}
+.bottom { font-size: 13px; color: var(--green); font-weight: normal }
+.terminal button, .terminal select { border-color: #587181; background: #1a394d }
+.terminal button:hover, .terminal select:hover { background: #295065 }
+.terminal .hint { color: #bdced9 }
+.screen { overflow: auto; max-height: 27rem; flex: 1; min-height: 166px; padding: 4px 0; position: relative }
+#tty, #result { margin: 0; width: max-content; white-space: pre; font: clamp(16px,1.5vw,20px)/1.18 var(--mono); color: white }
+#tty span { display: inline-block; text-align: center; vertical-align: top; white-space: pre }
+#tty > div { height: 1.18em }
+#tty:not(:empty) + pre { clip-path: inset(50%); height: 1px; width: 1px; position: absolute; overflow: hidden }
+form { border-top: 1px solid #456070; padding-top: 10px; color: #ffe50a }
+form input { color: white; background: transparent; border: 0; width: 0; flex: 1; font-size: 16px }
+input::placeholder { color: #b7cad6 }
+form button { color: white }
+.command { margin: 17px 0 12px; padding: 9px 12px 9px 20px; background: #e4eee6; border-radius: 10px; font-size: 15px }
+.command button { flex: none; background: #fff }
+.command code { overflow-wrap: anywhere }
+.command code::before { content: "$ "; color: var(--green) }
+.notes { flex-wrap: wrap; font-size: 14px; color: #49605d }
+#mode { color: var(--green); font-size: 13px }
+#feedback:empty { display: none }
+#feedback { color: #943913; overflow-wrap: anywhere }
+details { margin: 18px 0; font-size: 15px; max-width: 750px }
+summary { color: var(--green); font-weight: 620 }
+article { max-width: 780px; margin: 36px auto; border-top: 1px solid var(--rule) }
+h2 { margin: 32px 0 12px; font-size: 30px; letter-spacing: -.035em }
+article pre { overflow: auto; background: #132738; color: white; padding: 18px; border-radius: 10px; font-size: 15px }
+p code { background: #dfebe3; padding: .08em .23em; border-radius: 4px; font-size: .9em }
+footer { border-top: 1px solid var(--rule); border-bottom: 0 }
+@media (max-width: 850px) {
+  #demo { grid-template-columns: 1fr }
+  .editor { border-radius: 12px 12px 0 0; border-right: 1px solid var(--rule); border-bottom: 0 }
+  .terminal { border-radius: 0 0 12px 12px }
+  textarea { min-height: 124px; font-size: 16px; line-height: 1.45 }
+  .pane { padding: 16px; gap: 8px }
+  .screen { min-height: 149px }
+}
+@media (max-width: 570px) {
+  header { padding: 14px 0; flex-wrap: wrap; gap: 7px }
+  nav { font-size: 13px; gap: 12px }
+  nav a:first-child { display: none }
+  .brand { font-size: 21px; gap: 6px }
+  .open { padding: 9px }
+  h1 { margin-top: .55em }
+  .lead { margin-bottom: 17px; line-height: 1.38 }
+  .bar, .notes, .command { gap: 6px; flex-wrap: wrap }
+  button, select { font-size: 14px; padding: 7px 9px }
+  .bar { font-size: 16px }
+  .command { padding: 12px }
+  article pre, footer { font-size: 13px }
+}

@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 const [site, cli, evidence] = process.argv.slice(2);
 assert(site && cli && evidence);
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
-const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
+const types = { ".png": "image/png", ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 const server = createServer((request, response) => {
     const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
     // Exercise project Pages' /table/ subpath, including worker-relative assets.
@@ -21,6 +21,8 @@ let browser;
 const failures = [];
 try {
     browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+    const { checkReadme } = await import(process.argv[5]);
+    await checkReadme({ browser, origin, cli, evidence, failures });
     const context = await browser.newContext({ viewport: { width: 1440, height: 1050 }, acceptDownloads: true });
     // A collecting adapter proves clipboard contents without touching the OS clipboard.
     await context.addInitScript(() => {
@@ -257,6 +259,7 @@ try {
     assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile HTML output overflows horizontally");
     await mobilePage.screenshot({ path: resolve(evidence, "mobile-html.png"), fullPage: true });
     assert.equal(await mobilePage.locator(".github-link").getAttribute("href"), "https://github.com/pmarreck/table");
+    assert.equal(await mobilePage.getByRole("link", { name: "Interactive guide" }).getAttribute("href"), "./README.html");
     await mobile.close();
     await context.close();
     assert.deepEqual(failures, []);

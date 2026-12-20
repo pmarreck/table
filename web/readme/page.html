@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>table · Interactive README</title>
+  <meta name="description" content="Edit a table, see the aligned result and copy its command. Try CSV, TSV, JSON Lines, Markdown and ANSI in your browser.">
+  <meta name="theme-color" content="#f8f8f2">
+  <link rel="canonical" href="https://pmarreck.github.io/table/README.html">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <link rel="icon" href="./icon.png" type="image/png">
+  <meta property="og:title" content="table · Interactive README">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://pmarreck.github.io/table/README.html">
+  <meta property="og:description" content="Paste spreadsheet rows and see them line up in a terminal. Convert locally in WebAssembly.">
+  <meta property="og:image" content="https://pmarreck.github.io/table/table.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Aligned ANSI table showing Zürich, 東京 and Bogotá with right-aligned quantities">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="table · Interactive README">
+  <meta name="twitter:description" content="Paste spreadsheet rows and see them line up in a terminal. Convert locally in WebAssembly.">
+  <meta name="twitter:image" content="https://pmarreck.github.io/table/table.png">
+  <meta name="twitter:image:alt" content="Aligned ANSI table showing Zürich, 東京 and Bogotá with right-aligned quantities">
+  <script type="application/json" id="frontmatter">@@META@@</script>
+  <link rel="stylesheet" href="./readme.css">
+  <script type="module" src="./demo.mjs"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img width="30" height="30" src="./favicon.svg" alt="">table</a>
+  <nav><a href="#guide">CLI guide</a><a href="https://github.com/pmarreck/table">GitHub ↗</a><a class="open" href="./">Full converter →</a></nav>
+</header>
+<main>
+  <h1>Paste rows. <em>Pick a format.</em></h1>
+  <div class="lead">@@LEAD@@</div>
+  <section id="demo" aria-label="Interactive example">
+    <div class="pane editor">
+      <div class="bar">
+        <label for="from">Input</label>
+        <select id="from" disabled><option value="auto">Auto-detect</option>@@FROM@@</select>
+        <button id="reset" disabled>↺ Reset</button>
+      </div>
+      <label for="source" class="hint">Edit the rows or paste a table with headers.</label>
+      <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" readonly>@@INPUT@@</textarea>
+      <div class="bar bottom">
+        <span id="status" role="status">Static example</span>
+        <button id="sample" disabled>Load sample</button>
+      </div>
+    </div>
+    <div class="pane terminal">
+      <div class="bar">
+        <label for="to">Output</label>
+        <select id="to" disabled>@@TO@@</select>
+        <button id="copy" disabled>Copy result</button>
+      </div>
+      <div class="screen" tabindex="0" role="region" aria-label="Conversion result">
+        <div id="tty" aria-hidden="true"></div>
+        <pre id="result">@@OUTPUT@@</pre>
+      </div>
+      <form id="prompt">
+        <label for="target">to &gt;</label>
+        <input id="target" aria-label="Destination format" aria-describedby="tip" maxlength="16" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Type a format" disabled>
+        <button disabled>Enter ↵</button>
+      </form>
+      <span class="hint" id="tip">Try <b>jsonl</b>, <b>markdown</b> or <b>ansi</b> at the prompt.</span>
+    </div>
+  </section>
+  <p id="feedback" role="alert"></p>
+  <div class="command"><code id="command">@@COMMAND@@</code><button id="copy-command" disabled>Copy command</button></div>
+  <div class="notes">
+    <span id="mode">Example output</span>
+    <span id="warning">Terminal tables may clip, pad or replace text.</span>
+  </div>
+  <noscript>Enable JavaScript and WebAssembly to edit this example. The commands below work in a shell.</noscript>
+  <details>
+    <summary>How the demo works</summary>
+    <p>The input box supplies standard input. The prompt accepts one destination name.
+    Conversions run in a WebAssembly worker on your device. Ghostty displays ANSI colors.
+    Copy result includes the original color codes. No files, shell, uploads or saved history are involved.</p>
+    <p>Use Reset to stop a conversion and restore the original rows. Load sample replaces the input
+    with an example in the selected format. The demo accepts 16 KiB and previews up to 40 lines.
+    Use the <a href="./">full converter</a> for larger tables, all eight formats and layout controls.</p>
+  </details>
+  <article id="guide">
+    <h2>Run the example</h2>
+    <pre><code>@@EXAMPLE@@</code></pre>
+    @@GUIDE@@
+  </article>
+  <template id="samples" data-rows="@@SAMPLES@@"></template>
+</main>
+<footer><a href="https://github.com/pmarreck/table/blob/yolo/README.md">README on GitHub ↗</a><a href="./LICENSES.txt">Runtime licenses</a></footer>
+</body>
+</html>

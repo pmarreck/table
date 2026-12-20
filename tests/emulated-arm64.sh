@@ -56,9 +56,13 @@ run_traced bash -c '
     value=$(cat "$TMPDIR/table-emulation-private-write") || exit 1
     [[ $value == writable ]]
 ' table-emulation-canary "$TABLE_EMULATION_READONLY" || exit "$?"
-for binary in "$rust" "$zig" "$roc" "$lua"; do
-    run_traced env TABLE_TEST_BINARY="$binary" "$harness" --test-threads=1 || exit "$?"
-    run_traced env LUA_CPATH="$TABLE_EMULATION_LUA_CPATH;;" "$runner" -joff tests/shared.lua "$binary" "$renderer" "$csv" "$markdown" || exit "$?"
-done
+source tests/arm64-batch.sh || exit 1
+source tests/arm64-batch-check.sh || exit 1
+check_implementation() {
+    local binary=$1
+    run_traced env TABLE_TEST_BINARY="$binary" "$harness" --test-threads=1 || return "$?"
+    run_traced env LUA_CPATH="$TABLE_EMULATION_LUA_CPATH;;" "$runner" -joff tests/shared.lua "$binary" "$renderer" "$csv" "$markdown"
+}
+run_batch "${NIX_BUILD_CORES:-1}" check_implementation "$rust" "$zig" "$roc" "$lua" || exit "$?"
 run_traced env LUA_CPATH="$TABLE_EMULATION_LUA_CPATH;;" "$runner" -joff tests/parity.lua "$rust" "$zig" "$roc" "$lua" || exit "$?"
 echo 'Linux ARM64 emulated acceptance passed; native qualification remains deferred.'

@@ -86,7 +86,7 @@ h3 { font-size: 12px; margin: 0; }
 .ir-legend { font: 13px/1.8 ui-monospace, "DejaVu Sans Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .output-note { margin-top: 12px; }
 .site-footer { display: flex; justify-content: space-between; gap: 20px; padding: 26px 0 40px; font-size: 11px; line-height: 1.7; color: var(--muted); }
-.site-footer > div { display: flex; gap: 20px; }
+.site-footer > div { display: flex; flex-wrap: wrap; gap: 14px; }
 .site-footer a { text-decoration: none; color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
