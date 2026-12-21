@@ -16,6 +16,17 @@ local binaries={}; for i=first,#arg do binaries[#binaries+1]=arg[i] end
 assert(#binaries==(diagnostic and 2 or 4),'full qualification requires four CLIs; --pair is diagnostic only')
 local env={COLUMNS='80',TERM='dumb',NO_COLOR='1',TSV_TO_ANSI_TABLE_GLYPHS=''}
 local function run(binary,args,data) return H.run(binary,args,data,{env=env,timeout_ms=15000}) end
+-- A renderer failure on the streaming path must have the same bytes even
+-- when the OS uses CRLF and calls a process status an "exit code".
+if partition==1 then
+    for _,binary in ipairs(binaries) do
+        local result=run(binary,{'--from','tsv','--to','ascii','--color','never','--color','bad'},'name\tvalue\nAlice\t12\n')
+        assert(result.rc==1 and result.signal==0 and result.stdout=='',binary..': renderer failure status or stdout')
+        H.equal(result.stderr,'table: visual output may clip, pad, or sanitize cell contents\n'
+            ..'tsv-to-ansi-table: Invalid option or value; use --help\n'
+            ..'table: renderer exited with exit status: 2\n',binary..': streaming renderer diagnostic')
+    end
+end
 local count,completed=0,0
 local function compare(args,data)
     count=count+1

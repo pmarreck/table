@@ -123,6 +123,13 @@ uint64_t table_env_columns(void) {
     for(;i<n;i++) { if(s[i]<'0'||s[i]>'9') return 0; value=value*10+(unsigned)(s[i]-'0'); if(value>10000) return 0; }
     return value;
 }
+static char *last_separator(char *path) {
+    char *slash=strrchr(path,'/');
+#ifdef _WIN32
+    char *back=strrchr(path,'\\'); if(back&&(!slash||back>slash)) slash=back;
+#endif
+    return slash;
+}
 const char *table_renderer(void) {
     static char path[32768]; size_t n=0;
 #ifdef _WIN32
@@ -133,9 +140,8 @@ const char *table_renderer(void) {
     ssize_t k=readlink("/proc/self/exe",path,sizeof(path)-1); if(k<0) return TABLE_RENDERER; n=(size_t)k; path[n]=0;
 #endif
     if(!n||n>=sizeof(path)-128) return TABLE_RENDERER;
-    char *slash=strrchr(path,'/');
+    char *slash=last_separator(path);
 #ifdef _WIN32
-    char *back=strrchr(path,'\\'); if(back&&(!slash||back>slash)) slash=back;
     const char *name="tsv-to-ansi-table.exe";
 #else
     const char *name="tsv-to-ansi-table";
@@ -143,7 +149,7 @@ const char *table_renderer(void) {
     if(!slash) return TABLE_RENDERER;
     size_t base=(size_t)(slash-path); snprintf(path+base,sizeof(path)-base,"/libexec/%s",name);
     FILE *f=fopen(path,"rb"); if(f) { fclose(f); return path; }
-    path[base]=0; slash=strrchr(path,'/');
+    path[base]=0; slash=last_separator(path);
     if(slash) { snprintf(slash,sizeof(path)-(size_t)(slash-path),"/libexec/%s",name); f=fopen(path,"rb"); if(f) { fclose(f); return path; } }
     return TABLE_RENDERER;
 }

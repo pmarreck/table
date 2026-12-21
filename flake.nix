@@ -567,12 +567,19 @@ EOF
         doCheck = false;
         meta = { license = pkgs.lib.licenses.mit; mainProgram = "table"; };
       };
+    } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+      windows-amd64-parity = import ./nix/windows-amd64-parity.nix {
+        inherit pkgs profilingTool luaTools csvOracle markdownCells;
+        packages = self.packages.${system};
+      };
     });
     checks = forAll (system: {
       package = self.packages.${system}.default;
       wasm = self.packages.${system}.wasm-check;
       ffi = self.packages.${system}.libtable-check;
       web = self.packages.${system}.web-check;
+    } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+      windows-amd64 = self.packages.${system}.windows-amd64-parity;
     });
   };
 }

@@ -1,4 +1,6 @@
 use crate::Table;
+#[cfg(windows)]
+use std::io::stderr;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -21,9 +23,31 @@ pub fn render_tsv(ascii: bool, header: bool, options: &[String]) -> Result<(), S
     let mut command = Command::new(renderer);
     if !header { command.arg("--no-header"); }
     if ascii { command.arg("--ascii"); }
-    let status = command.args(options).stdin(Stdio::inherit()).stdout(Stdio::inherit())
-        .stderr(Stdio::inherit()).status().map_err(|e| format!("cannot start renderer: {e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("renderer exited with {status}")) }
+    command.args(options).stdin(Stdio::inherit()).stdout(Stdio::inherit());
+    #[cfg(not(windows))]
+    let status = command.stderr(Stdio::inherit()).status().map_err(|e| format!("cannot start renderer: {e}"))?;
+    #[cfg(windows)]
+    let status = {
+        // The Windows renderer writes CRLF diagnostics when started by Rust.
+        // Only capture stderr. Table bytes still stream directly in both directions.
+        let output = command.stderr(Stdio::piped()).output().map_err(|e| format!("cannot start renderer: {e}"))?;
+        let mut err = stderr().lock();
+        for line in output.stderr.split_inclusive(|&byte| byte == b'\n') {
+            let written = match line.strip_suffix(b"\r\n") {
+                Some(text) => err.write_all(text).and_then(|()| err.write_all(b"\n")),
+                None => err.write_all(line),
+            };
+            written.map_err(|e| format!("cannot write renderer diagnostic: {e}"))?;
+        }
+        output.status
+    };
+    if status.success() {
+        Ok(())
+    } else if let Some(code) = status.code() {
+        Err(format!("renderer exited with exit status: {code}"))
+    } else {
+        Err(format!("renderer exited with {status}"))
+    }
 }
 
 /// Delegate display layout and sanitization to the pinned predecessor renderer.

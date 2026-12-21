@@ -79,8 +79,27 @@ failing. The owner then explicitly authorized continuing to get everything
 passing and pushed; a further bounded unit diagnosed and corrected the process
 helper assumption and completed the full suite within the execution budget.
 
-Windows x86-64 Rust, Zig and LuaJIT packages cross-build. The pinned Roc
-basic-cli 0.25.0 Windows host still fails to link its required CRT support.
+## Windows
+
+On Linux x86-64, `./test` and Mechatron run the Windows x86-64 Rust, Zig and
+LuaJIT packages under the flake's Wine 11.0 in a private Nix build directory.
+Wine is a test dependency only. Each run checks a Windows command, verifies
+the executable architecture and platform, and runs the shared Lua acceptance
+suite for each CLI. This includes all 64 format pairs, streaming before EOF,
+and independent CSV and Markdown checks. The parity runner compares Rust
+with Zig and Rust with LuaJIT on output, diagnostics and exit status for
+1,200 cases. Native Windows and four-way Windows checks remain open.
+
+The December 21 run caught two bugs. Rust used CRLF and Windows status wording
+for a streaming renderer failure. The shared process helper also missed the
+parent `libexec` directory when the executable path used backslashes. Wine
+could reach the original renderer in the build store, so a successful conversion
+alone missed that error. A relocation test puts an invalid executable in the
+bundle and requires the launch error. A separate test checks the exact bytes
+and exit status for an invalid renderer option on the streaming path.
+
+The pinned Roc basic-cli 0.25.0 Windows host still fails to link its required
+CRT support.
 Using only the newer runtime with that older host leaves an unresolved
 `__GSHandlerCheck`; this is not repaired with a security stub. A whole-platform
 upgrade was tested with basic-cli 0.28.1 and Roc nightly
@@ -90,12 +109,11 @@ before either native or Windows compilation. The working compiler/platform
 pins are retained. That newer platform also lacks a Windows ARM64 host, so
 resolving its compiler crash alone would not qualify Windows ARM64.
 
-There is no provisioned Windows ARM64 emulator image/runtime in the available
-environment. Read-only investigation found a cached Linux ARM64 Wine 11.0
-minimal package in the pinned Nixpkgs. Running that through QEMU and PRoot is
-a candidate for Windows ARM64 PE execution without a Windows VM image. It has
-not been fetched or tested; the next step is a sandboxed runtime smoke test
-followed by the shared suites under a separately bounded qualification job.
+On ARM64, Wine 11.0 under static QEMU user emulation and PRoot failed the
+`cmd.exe /c echo` control before launching any converter. The normal startup
+path exited with signal 11. Bypassing the preloader reached Wine boot but
+failed to load `kernel32.dll` with status `c0000135`. A working Windows ARM64
+runtime or system image is still needed.
 Cross-linking Rust's ARM64 UCRT, synchronization and unwind
 libraries establishes construction only. Windows ARM64 runtime qualification
 and a matching Roc host remain required before the current default-selection

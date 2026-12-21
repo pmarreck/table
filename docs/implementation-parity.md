@@ -55,11 +55,11 @@ external CSV/GFM oracles remain native. LuaJIT's converter retains its normal
 JIT behavior while the test runner uses `-joff`. These are emulated results,
 not native ARM64 qualification. See [platform qualification](plan_context/platform-qualification.md).
 
-Native Linux ARM64 packages still require a native builder. Rust also retains
-its Windows cross-build outputs. The pinned Roc platform does not supply Windows ARM64 host
-artifacts and its x86-64 host lacks required CRT import libraries. Zig and LuaJIT
-Windows runtime qualification is also pending. None of those gaps is
-silently substituted with a different implementation.
+Linux x86-64 also runs the Windows x86-64 builds under Wine. Each of Zig and
+LuaJIT is compared with Rust on all 1,200 cases. The pinned Roc platform lacks
+required Windows x86-64 CRT support and a Windows ARM64 host. Windows ARM64
+emulation still fails during Wine startup. Native Windows qualification and
+a native Linux ARM64 builder remain outstanding.
 
 `CANONICAL_IMPL` records the default selection. It remains `rust` until Roc
 meets the same wider platform qualification. `./build canonize IMPL` only records

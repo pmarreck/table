@@ -61,8 +61,8 @@ run separately under isolated QEMU. The converter's visual path was also run
 under QEMU with an explicit emulator shim for the renderer. Native Linux ARM64 runtime
 testing, including the current musl ARM64 output, remains open. The Windows cross-builds bundle
 both executables and a renderer in `libexec` without requiring symlink support.
-An earlier x86-64 bundle was exercised under isolated Wine, including the
-published `bin/mswin-amd64` directory, but not on native Windows. The ARM64
+On Linux x86-64, `./test` runs the Windows x86-64 Rust, Zig and LuaJIT builds
+under Wine, including a check for renderer lookup after relocation. The ARM64
 executables have been cross-built and identified as ARM64 PE files, but their
 UCRT linker mapping has not been tested on native Windows. The publisher uses
 regular executable files and retains the previous Windows publication for
@@ -275,8 +275,10 @@ Finite tests establish agreement for those cases, not a universal proof. The CI
 manifest builds the Linux checks, Linux ARM64 cross target, macOS ARM64 package
 and both Windows targets from the exact pushed commit. Native Windows and Linux
 ARM64 runtime qualification remains open; Linux x86-64 checks additionally run
-the full shared suite under ARM64 emulation. Cross-builds and emulator results are
-separate evidence.
+the full shared suite under Linux ARM64 emulation. The Windows x86-64 Wine
+check compares Rust with Zig and LuaJIT on the 1,200 cases. See
+[platform qualification](plan_context/platform-qualification.md) for the
+remaining Windows and Roc requirements.
 
 `./bm` measures the same eight workloads for all four implementations with
 one-core and 12-core affinity settings. It requires every selected executable,
