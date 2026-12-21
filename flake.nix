@@ -36,6 +36,7 @@
   in {
     packages = forAll (system: let
       pkgs = import nixpkgs { inherit system; };
+      zigCompiler = import ./nix/zig.nix { inherit pkgs; };
       buildInfo = pkgs.writeText "table-build-info.json" (builtins.toJSON (provenance // { inherit revision; }));
       stamp = ''
         mkdir -p "$out/share/table"
@@ -72,9 +73,26 @@
         renderer.packages.${system}.default.nativeBuildInputs;
       coreDeps = pkgs.rustPlatform.importCargoLock { lockFile = ./Cargo.lock; };
       unicodeSource = "${coreDeps}/utf8proc-sys-0.1.2/utf8proc";
-      ffi = import ./ffi { inherit pkgs renderer unicodeSource buildInfo; rustPlatform = platformFor pkgs; };
-      wasm = import ./wasm { inherit pkgs renderer toolchainFor unicodeSource buildInfo; nativeCli = bundle canonical; };
-      web = import ./web { inherit pkgs renderer wasm unicodeSource coreDeps buildInfo buildLabel; nativeCli = bundle canonical; };
+      # The pinned renderer still builds its standalone commands with Zig 0.16.
+      # Adapt only the embedded copy. Generate C bindings for each target ABI.
+      rendererZig = target: pkgs.runCommand "table-renderer-sources-${target}" {
+        nativeBuildInputs = [ zigCompiler ];
+      } ''
+        export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/global" ZIG_LOCAL_CACHE_DIR="$TMPDIR/local"
+        mkdir -p "$out"
+        cp ${renderer}/zig/*.zig "$out/"
+        substituteInPlace "$out/text.zig" --replace-fail \
+          '@cImport({ @cDefine("UTF8PROC_STATIC", "1"); @cInclude("utf8proc.h"); })' \
+          '@import("utf8proc.zig")'
+        for file in "$out"/{engine,glyphs}.zig; do
+          substituteInPlace "$file" --replace-fail 'std.meta.fields(' 'comptime std.meta.fieldNames(' \
+            --replace-fail 'field.name' 'field'
+        done
+        zig translate-c -target ${target} -lc -DUTF8PROC_STATIC=1 ${unicodeSource}/utf8proc.h > "$out/utf8proc.zig"
+      '';
+      ffi = import ./ffi { inherit pkgs zigCompiler renderer unicodeSource buildInfo; rendererSource = rendererZig "native"; rustPlatform = platformFor pkgs; };
+      wasm = import ./wasm { inherit pkgs zigCompiler toolchainFor unicodeSource buildInfo; rendererSource = rendererZig "wasm32-wasi"; nativeCli = bundle canonical; };
+      web = import ./web { inherit pkgs zigCompiler renderer wasm unicodeSource coreDeps buildInfo buildLabel; nativeCli = bundle canonical; };
       pf = { x86_64-linux = "linux-amd64"; aarch64-linux = "linux-arm64"; aarch64-darwin = "macos-arm64"; }.${system};
       about = "table 0.1.0 — Convert tabular data; PF=${pf}${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux " VARIANT=gnu"} ${buildLabel}";
       rendererBin = "${renderer.packages.${system}.rust}/bin/tsv-to-ansi-table-rust";
@@ -219,14 +237,14 @@
       zigPackageFor = target: platform: rendererExe: pkgs.stdenvNoCC.mkDerivation {
         pname = "table-zig"; version = "0.1.0";
         src = pkgs.lib.fileset.toSource { root = ./.; fileset = pkgs.lib.fileset.unions [ ./zig ./native ]; };
-        nativeBuildInputs = [ pkgs.zig_0_16 ];
+        nativeBuildInputs = [ zigCompiler ];
         buildPhase = ''
           export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-global" ZIG_LOCAL_CACHE_DIR="$TMPDIR/zig-local"
           unset NIX_CFLAGS_COMPILE NIX_LDFLAGS
           target=${target}
           cp ${./src/html-entities.tsv} zig/html-entities.tsv
           cp ${./src/css-colors.tsv} zig/css-colors.tsv
-          zig build-obj zig/main.zig -lc -OReleaseFast -target "$target" -fcompiler-rt -femit-bin=core.o
+          zig build-obj zig/main.zig -lc -O fast -target "$target" -fcompiler-rt -femit-bin=core.o
           mkdir -p "$out/bin" "$out/libexec"
           zig cc -O3 -target "$target" native/entry.c native/io.c ${unicodeSource}/utf8proc.c core.o -I${unicodeSource} -DUTF8PROC_STATIC -DTABLE_RENDERER='"${rendererExe}"' -DTABLE_ABOUT='"table 0.1.0 — Convert tabular data; PF=${platform}${pkgs.lib.optionalString (pkgs.lib.hasSuffix "musl" target) " VARIANT=musl"} ${buildLabel}"' -o "$out/bin/table-zig${pkgs.lib.optionalString (pkgs.lib.hasInfix "windows" target) ".exe"}"
         '';
@@ -342,7 +360,7 @@ EOF
         '';
         doCheck = runChecks;
         nativeBuildInputs = [ pkgs.makeWrapper ];
-        nativeCheckInputs = [ pkgs.perl pkgs.file luaTools pkgs.cmark-gfm pkgs.zig_0_16 rocCompiler pkgs.nix pkgs.jq pkgs.git ]
+        nativeCheckInputs = [ pkgs.perl pkgs.file luaTools pkgs.cmark-gfm zigCompiler rocCompiler pkgs.nix pkgs.jq pkgs.git ]
           ++ pkgs.lib.optionals (system == "x86_64-linux") [ pkgs.proot ];
         checkPhase = ''
           runHook preCheck
@@ -354,12 +372,12 @@ EOF
           bash tests/build-publication.sh
           bash tests/build-provenance.sh
           bash tests/nix-roots.sh
-          zig test zig/intermediate.zig -O ReleaseSafe --cache-dir "$TMPDIR/zig-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
+          zig test zig/intermediate.zig -O safe --cache-dir "$TMPDIR/zig-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
           (
             unset NIX_CFLAGS_COMPILE NIX_LDFLAGS
             cp src/html-entities.tsv zig/html-entities.tsv
             cp src/css-colors.tsv zig/css-colors.tsv
-            zig test zig/core.zig ${./native/io.c} ${unicodeSource}/utf8proc.c -I${unicodeSource} -lc -DTABLE_UNICODE_ONLY -DUTF8PROC_STATIC -O ReleaseSafe -target ${if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-musl" else "aarch64-macos"} --cache-dir "$TMPDIR/zig-core-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
+            zig test zig/core.zig ${./native/io.c} ${unicodeSource}/utf8proc.c -I${unicodeSource} -lc -DTABLE_UNICODE_ONLY -DUTF8PROC_STATIC -O safe -target ${if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-musl" else "aarch64-macos"} --cache-dir "$TMPDIR/zig-core-cache" --global-cache-dir "$TMPDIR/zig-global-cache"
           )
           export HOME="$TMPDIR/roc-home" XDG_CACHE_HOME="$TMPDIR/roc-cache"
           mkdir -p "$HOME" "$XDG_CACHE_HOME"
@@ -432,6 +450,7 @@ EOF
       luajit = luaPackage;
       roc = rocPackage;
       zig = zigPackage;
+      zig-compiler = zigCompiler;
       rust = rustPackage;
       profiling-tool = renderer.inputs.performance-profiling.packages.${system}.default;
       csv-oracle = csvOracle;
@@ -480,15 +499,15 @@ EOF
         toolchain = toolchainFor [ "aarch64-pc-windows-gnullvm" ];
         rustPlatform = pkgs.makeRustPlatform { cargo = toolchain; rustc = toolchain; };
         synchronization = pkgs.runCommand "table-windows-arm64-synchronization" {
-          nativeBuildInputs = [ pkgs.zig_0_16 ];
+          nativeBuildInputs = [ zigCompiler ];
         } ''
           mkdir -p "$out/lib"
-          zig dlltool -m arm64 -d ${pkgs.zig_0_16}/lib/zig/libc/mingw/lib-common/api-ms-win-core-synch-l1-2-0.def -l "$out/lib/libsynchronization.a"
+          zig dlltool -m arm64 -d ${zigCompiler}/lib/zig/libc/mingw/lib-common/api-ms-win-core-synch-l1-2-0.def -l "$out/lib/libsynchronization.a"
         '';
         unwind = pkgs.stdenvNoCC.mkDerivation {
-          pname = "table-windows-arm64-unwind"; version = "0.16.0";
-          src = "${pkgs.zig_0_16}/lib/zig/libunwind";
-          nativeBuildInputs = [ pkgs.zig_0_16 ];
+          pname = "table-windows-arm64-unwind"; version = zigCompiler.version;
+          src = "${zigCompiler}/lib/zig/libunwind";
+          nativeBuildInputs = [ zigCompiler ];
           buildPhase = ''
             export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"
             flags=(-target aarch64-windows-gnu -O2 -D_LIBUNWIND_IS_NATIVE_ONLY -D_LIBUNWIND_USE_COMPILER_RT -D_LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS -Iinclude -Isrc)
@@ -528,9 +547,9 @@ EOF
             esac
           done
           if (( needs_unwind )); then args+=("${unwind}/lib/libunwind.a"); fi
-          exec ${pkgs.zig_0_16}/bin/zig cc -target aarch64-windows-gnu "''${args[@]}"
+          exec ${zigCompiler}/bin/zig cc -target aarch64-windows-gnu "''${args[@]}"
         '';
-        zigAr = pkgs.writeShellScript "table-windows-arm64-ar" ''exec ${pkgs.zig_0_16}/bin/zig ar "$@"'';
+        zigAr = pkgs.writeShellScript "table-windows-arm64-ar" ''exec ${zigCompiler}/bin/zig ar "$@"'';
       in rustPlatform.buildRustPackage {
         pname = "table-windows-arm64";
         version = "0.1.0";

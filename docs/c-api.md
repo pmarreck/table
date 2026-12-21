@@ -15,26 +15,30 @@ Use `result/include/table.h` and link your application with `-Lresult/lib
 -ltable`. Keep the matching shared library on your application's runtime
 search path. The second command compiles and runs the [example](../ffi/example.c)
 and an independent [C test](../ffi/check.c) using only the installed header
-and library. The flake builds for the current host. Linux x86-64 is the
-runtime test target.
+and library. The flake builds for the current host. The C consumer passed on Linux
+x86-64 and macOS ARM64 with Zig 0.17.1.
 
-### Why the renderer is a static archive
+### Renderer and Zig runtime
 
-The shared library links a position-independent Zig archive built with
-`zig build-lib -static -fllvm -fcompiler-rt`. Keep the compiler runtime
-in the archive. On Linux x86-64 the pinned Zig 0.16.0 compiler exits with
-SIGSEGV (139) in the single-object build, even when `tiny.zig` contains
-only `export fn answer() u32 { return 42; }`.
+The shared library links a single position-independent renderer object.
+Zig 0.17.1 builds it with `zig build-obj -O safe -fPIC -lc -fcompiler-rt`.
+The compiler runtime supplies the stack probe. The flake generates the
+renderer's Unicode bindings from the pinned utf8proc header for each target.
+
+On Linux x86-64, Zig 0.16.0 crashed with SIGSEGV (139) on this reproducer
+and on the renderer. Zig 0.17.1 compiled the same reproducer successfully.
 
 ```sh
+printf '%s\n' 'export fn answer() u32 { return 42; }' > tiny.zig
 zig build-obj tiny.zig -O ReleaseSafe -fPIC -lc -fcompiler-rt -femit-bin=tiny.o
 ```
 
-Changing only `-fcompiler-rt` to `-fno-compiler-rt` lets both objects
-compile, but leaves the renderer dependent on an undefined
-`__zig_probe_stack`. The archive supplies that symbol locally in
-`libtable.so.1`. When revisiting this choice, check for unresolved relocations
-with `ldd -r result/lib/libtable.so.1` on Linux and run `libtable-check`.
+With 0.16.0, disabling the runtime left `__zig_probe_stack` undefined, so
+that build used a static archive. With 0.17.1 the linked `libtable.so.1`
+defines the probe locally. To check future upgrades on Linux, build
+`libtable`, check for unresolved relocations with `ldd -r result/lib/libtable.so.1`
+and run `libtable-check`. The check links an independent C consumer and
+exercises all 64 conversion routes.
 
 ## Convert a buffer
 

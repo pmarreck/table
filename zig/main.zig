@@ -29,10 +29,10 @@ fn format(s: []const u8) bool { for ([_][]const u8{ "csv", "tsv", "markdown", "i
 fn normalized(s: []const u8) []const u8 { return if (eq(s, "jsonl")) "ndjson" else s; }
 fn render(c: *core.Context, data: []const u8, inherit: bool, ascii: bool, header: bool, options: []const []const u8) ![]const u8 {
     const program = table_renderer(); var args: std.ArrayList(?[*:0]u8) = .empty;
-    try args.append(c.a, try c.a.dupeZ(u8, std.mem.span(program)));
-    if (!header) try args.append(c.a, try c.a.dupeZ(u8, "--no-header"));
-    if (ascii) try args.append(c.a, try c.a.dupeZ(u8, "--ascii"));
-    for (options) |value| try args.append(c.a, try c.a.dupeZ(u8, value));
+    try args.append(c.a, try c.a.dupeSentinel(u8, std.mem.span(program), 0));
+    if (!header) try args.append(c.a, try c.a.dupeSentinel(u8, "--no-header", 0));
+    if (ascii) try args.append(c.a, try c.a.dupeSentinel(u8, "--ascii", 0));
+    for (options) |value| try args.append(c.a, try c.a.dupeSentinel(u8, value, 0));
     try args.append(c.a, null);
     var result: Process = undefined;
     if (table_process(program, @ptrCast(args.items.ptr), data.ptr, data.len, if (inherit) 1 else 0, &result) != 0) return c.bad("cannot start renderer");

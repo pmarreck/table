@@ -1,4 +1,4 @@
-{ pkgs, renderer, toolchainFor, unicodeSource, nativeCli, buildInfo }:
+{ pkgs, zigCompiler, rendererSource, toolchainFor, unicodeSource, nativeCli, buildInfo }:
 let
   source = pkgs.lib.fileset.toSource {
     root = ../.;
@@ -11,24 +11,24 @@ let
   renderObject = pkgs.stdenvNoCC.mkDerivation {
     pname = "table-wasm-renderer"; version = "0.1.0";
     src = source;
-    nativeBuildInputs = [ pkgs.zig_0_16 ];
+    nativeBuildInputs = [ zigCompiler ];
     buildPhase = setup + ''
-      cp -r ${renderer}/zig web-renderer
+      cp -r ${rendererSource} web-renderer
       mkdir -p "$out/lib"
-      zig build-obj wasm-renderer.zig -target wasm32-wasi -O ReleaseFast -lc -I${unicodeSource} -femit-bin="$out/lib/table-renderer.o"
+      zig build-obj wasm-renderer.zig -target wasm32-wasi -O fast -lc -femit-bin="$out/lib/table-renderer.o"
     '';
     dontInstall = true;
   };
   zig = pkgs.stdenvNoCC.mkDerivation {
     pname = "table-wasm-zig"; version = "0.1.0";
     src = source;
-    nativeBuildInputs = [ pkgs.zig_0_16 ];
+    nativeBuildInputs = [ zigCompiler ];
     buildPhase = setup + ''
       mkdir -p "$out"
       cp src/html-entities.tsv zig/html-entities.tsv
       cp src/css-colors.tsv zig/css-colors.tsv
       zig build-exe wasm-zig.zig ${renderObject}/lib/table-renderer.o native/io.c ${unicodeSource}/utf8proc.c \
-        -target wasm32-wasi -O ReleaseFast -lc -fno-entry -rdynamic \
+        -target wasm32-wasi -O fast -lc -fno-entry -rdynamic \
         -DTABLE_UNICODE_ONLY -DUTF8PROC_STATIC -I${unicodeSource} \
         --max-memory=268435456 -femit-bin="$out/table-zig.wasm"
       cp ${buildInfo} "$out/BUILD-INFO.json"
@@ -45,15 +45,15 @@ let
         *) args+=("$arg") ;;
       esac
     done
-    exec ${pkgs.zig_0_16}/bin/zig cc -target wasm32-wasi "''${args[@]}"
+    exec ${zigCompiler}/bin/zig cc -target wasm32-wasi "''${args[@]}"
   '';
-  ar = pkgs.writeShellScript "table-wasm-ar" ''exec ${pkgs.zig_0_16}/bin/zig ar "$@"'';
+  ar = pkgs.writeShellScript "table-wasm-ar" ''exec ${zigCompiler}/bin/zig ar "$@"'';
   rust = rustPlatform.buildRustPackage {
     pname = "table-wasm-rust"; version = "0.1.0";
     src = source;
     cargoRoot = "wasm/rust";
     cargoLock.lockFile = ./rust/Cargo.lock;
-    nativeBuildInputs = [ pkgs.zig_0_16 pkgs.nodejs pkgs.jq ];
+    nativeBuildInputs = [ zigCompiler pkgs.nodejs pkgs.jq ];
     CC_wasm32_wasip1 = cc;
     AR_wasm32_wasip1 = ar;
     buildPhase = setup + ''
@@ -75,4 +75,4 @@ let
         "$out/table-rust.wasm" ${zig}/table-zig.wasm ${nativeCli}/bin/table-rust
     '';
   };
-in { inherit zig rust renderObject toolchain; }
+in { inherit zig rust renderObject rendererSource toolchain; }

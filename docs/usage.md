@@ -11,9 +11,13 @@ require Nix. The build publishes commands in `bin/<PF>/`; on Linux x86-64:
 printf 'name,count\nAlice,2\n' | bin/linux-amd64/table --to markdown
 ```
 
-Rust builds use the pinned Rust 1.100.0 provider for native executables, the
-independent CSV oracle, cross targets and WASM. Cargo lockfiles and the other
-language toolchains retain their existing pins.
+Rust builds use Rust 1.100.0 for native executables, the independent CSV
+oracle, cross targets and WASM. The flake pins [Zig 0.17.1](../nix/zig.nix)
+by archive checksum for Linux x86-64, Linux ARM64 and macOS ARM64 build
+hosts. Run `nix run .#zig-compiler -- version` to check the selected version.
+This compiler builds the Zig CLI, embedded renderer and seeded WASM examples.
+It also provides the C tools for Rust's WASM and Windows ARM64 builds.
+The separately packaged predecessor commands retain their own toolchain.
 
 Build wrappers capture `rN-abcdef` identities from the commit and its `yolo`
 base, with dirty state reported separately. `--about`, the web footer and

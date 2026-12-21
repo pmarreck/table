@@ -1,6 +1,6 @@
-{ pkgs, renderer, wasm, unicodeSource, coreDeps, nativeCli, buildInfo, buildLabel }:
+{ pkgs, zigCompiler, renderer, wasm, unicodeSource, coreDeps, nativeCli, buildInfo, buildLabel }:
 let
-  examples = import ./readme/examples.nix { inherit pkgs renderer; };
+  examples = import ./readme/examples.nix { inherit pkgs zigCompiler renderer; inherit (wasm) rendererSource; };
   printableBinary = renderer.inputs.performance-profiling.inputs.printable-binary;
   elmDeps = import ./elm-deps.nix;
   fetchElm = import ./nix/elm-home.nix {
@@ -53,8 +53,8 @@ let
         printf '\n===== utf8proc / Unicode =====\n'
         cat ${unicodeSource}/LICENSE.md
         printf '\n===== Zig standard library and WASI libc =====\n'
-        cat ${pkgs.zig_0_16.src}/LICENSE
-        cat ${pkgs.zig_0_16}/lib/zig/libc/wasi/LICENSE ${pkgs.zig_0_16}/lib/zig/libc/wasi/LICENSE-MIT ${pkgs.zig_0_16}/lib/zig/libc/wasi/LICENSE-APACHE ${pkgs.zig_0_16}/lib/zig/libc/wasi/LICENSE-APACHE-LLVM
+        cat ${zigCompiler}/LICENSE
+        cat ${zigCompiler}/lib/zig/libc/wasi/LICENSE ${zigCompiler}/lib/zig/libc/wasi/LICENSE-MIT ${zigCompiler}/lib/zig/libc/wasi/LICENSE-APACHE ${zigCompiler}/lib/zig/libc/wasi/LICENSE-APACHE-LLVM
         for crate in ${coreDeps}/*; do
           for license in "$crate"/LICENSE* "$crate"/COPYING*; do
             [ -f "$license" ] || continue

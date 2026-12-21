@@ -1,4 +1,4 @@
-{ pkgs, rustPlatform, renderer, unicodeSource, buildInfo }:
+{ pkgs, zigCompiler, rustPlatform, renderer, unicodeSource, rendererSource, buildInfo }:
 let
   suffix = pkgs.stdenv.hostPlatform.extensions.sharedLibrary;
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
@@ -13,20 +13,19 @@ let
     };
     cargoRoot = "wasm/rust";
     cargoLock.lockFile = ../wasm/rust/Cargo.lock;
-    nativeBuildInputs = [ pkgs.zig_0_16 pkgs.rustfmt ];
+    nativeBuildInputs = [ zigCompiler pkgs.rustfmt ];
     buildPhase = ''
       mkdir -p "$out/lib"
       rustfmt --edition 2021 --check wasm/rust/src/lib.rs
-      cp -r ${renderer}/zig web-renderer
       (
         export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-global" ZIG_LOCAL_CACHE_DIR="$TMPDIR/zig-local"
         unset NIX_CFLAGS_COMPILE NIX_LDFLAGS
-        zig build-lib wasm-renderer.zig -static -O ReleaseSafe -fPIC -lc -fllvm -fcompiler-rt \
-          -I${unicodeSource} -femit-bin=librenderer.a
+        cp -r ${rendererSource} web-renderer
+        zig build-obj wasm-renderer.zig -O safe -fPIC -lc -fcompiler-rt -femit-bin=renderer.o
       )
       export CARGO_PROFILE_RELEASE_PANIC=unwind
       cargo rustc --manifest-path wasm/rust/Cargo.toml --frozen --offline --release --lib -- \
-        -C link-arg="$PWD/librenderer.a" \
+        -C link-arg="$PWD/renderer.o" \
         ${if darwin then ''-C link-arg="-Wl,-install_name,$out/lib/libtable.dylib"'' else "-C link-arg=-Wl,-soname,libtable.so.1"}
     '';
     # An independent, installed-header-only C consumer runs in checks.ffi.
