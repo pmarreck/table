@@ -18,6 +18,24 @@ and an independent [C test](../ffi/check.c) using only the installed header
 and library. The flake builds for the current host. Linux x86-64 is the
 runtime test target.
 
+### Why the renderer is a static archive
+
+The shared library links a position-independent Zig archive built with
+`zig build-lib -static -fllvm -fcompiler-rt`. Keep the compiler runtime
+in the archive. On Linux x86-64 the pinned Zig 0.16.0 compiler exits with
+SIGSEGV (139) in the single-object build, even when `tiny.zig` contains
+only `export fn answer() u32 { return 42; }`.
+
+```sh
+zig build-obj tiny.zig -O ReleaseSafe -fPIC -lc -fcompiler-rt -femit-bin=tiny.o
+```
+
+Changing only `-fcompiler-rt` to `-fno-compiler-rt` lets both objects
+compile, but leaves the renderer dependent on an undefined
+`__zig_probe_stack`. The archive supplies that symbol locally in
+`libtable.so.1`. When revisiting this choice, check for unresolved relocations
+with `ldd -r result/lib/libtable.so.1` on Linux and run `libtable-check`.
+
 ## Convert a buffer
 
 ```c
